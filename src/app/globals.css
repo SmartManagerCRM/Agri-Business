@@ -1,0 +1,33 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { --bg: #f6f8f6; --card: #ffffff; --ink: #14201a; --muted: #5b6b62; --line: #e3e9e4; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: Inter, "Segoe UI", Tahoma, system-ui, sans-serif; }
+[dir="rtl"] body { font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", system-ui, sans-serif; }
+
+@layer components {
+  .card { @apply rounded-xl border border-[var(--line)] bg-white shadow-sm; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-primary { @apply btn bg-brand-700 text-white hover:bg-brand-800; }
+  .btn-accent { @apply btn bg-accent-500 text-white hover:bg-accent-600; }
+  .btn-ghost { @apply btn border border-[var(--line)] bg-white text-slate-700 hover:bg-slate-50; }
+  .btn-danger { @apply btn bg-red-600 text-white hover:bg-red-700; }
+  .btn-sm { @apply px-2.5 py-1.5 text-xs; }
+  .input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200 aria-[invalid=true]:border-red-500; }
+  .label { @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500; }
+  .th { @apply whitespace-nowrap border-b border-[var(--line)] bg-slate-50 px-3 py-2 text-start text-xs font-semibold uppercase tracking-wide text-slate-500; }
+  .td { @apply border-b border-[var(--line)] px-3 py-2 text-sm align-middle; }
+  .badge { @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium; }
+  .field-error { @apply mt-1 text-xs text-red-600; }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+  .card { box-shadow: none; border-color: #ddd; }
+  @page { margin: 12mm; }
+}
+.print-doc { max-width: 210mm; margin: 0 auto; }
+.crate-label { width: 62mm; height: 40mm; page-break-inside: avoid; }
