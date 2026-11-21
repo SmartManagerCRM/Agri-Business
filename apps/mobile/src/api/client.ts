@@ -1,7 +1,14 @@
 import { secure, installId } from '../lib/secure';
 
 export class ApiError extends Error { constructor(public code: string, public status: number, message?: string) { super(message ?? code); } }
-const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8787';
+const DEFAULT_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? '';
+const stored = () => { try { return localStorage.getItem('apiUrl') ?? ''; } catch { return ''; } };
+/** Server address: user-configured (Advanced) or the build default. Plain http is accepted for localhost only. */
+export const apiBase = () => (stored() || DEFAULT_BASE).replace(/\/$/, '');
+export function validApiUrl(u: string): boolean {
+  try { const x = new URL(u); return x.protocol === 'https:' || (x.protocol === 'http:' && (x.hostname === 'localhost' || x.hostname === '127.0.0.1')); } catch { return false; }
+}
+export function setApiUrl(u: string) { try { localStorage.setItem('apiUrl', u.trim().replace(/\/$/, '')); } catch { /* ignore */ } }
 
 export interface Session { accessToken: string; user: { id: string; username: string; role: string; businessId: string }; businessName?: string }
 let session: Session | null = null; let onExpired: () => void = () => {};
@@ -9,9 +16,10 @@ export const getSession = () => session;
 export const setOnExpired = (f: () => void) => { onExpired = f; };
 
 async function raw(path: string, init: RequestInit & { token?: string } = {}) {
+  if (!apiBase()) throw new ApiError('no_server', 0);
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, { ...init, headers: { 'content-type': 'application/json', ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) } });
+    res = await fetch(`${apiBase()}${path}`, { ...init, headers: { 'content-type': 'application/json', ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) } });
   } catch { throw new ApiError('network', 0); }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(body?.error?.code ?? 'server_error', res.status, body?.error?.message);
