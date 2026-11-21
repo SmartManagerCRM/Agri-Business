@@ -1,0 +1,4 @@
+agribusiness.smartmanager.me {
+	encode gzip
+	reverse_proxy app:3000
+}
