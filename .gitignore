@@ -10,3 +10,4 @@ android/app/build
 *.apk
 *.aab
 final/
+*.zip
