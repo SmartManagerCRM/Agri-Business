@@ -1,0 +1,47 @@
+import { secure, installId } from '../lib/secure';
+
+export class ApiError extends Error { constructor(public code: string, public status: number, message?: string) { super(message ?? code); } }
+const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:8787';
+
+export interface Session { accessToken: string; user: { id: string; username: string; role: string; businessId: string }; businessName?: string }
+let session: Session | null = null; let onExpired: () => void = () => {};
+export const getSession = () => session;
+export const setOnExpired = (f: () => void) => { onExpired = f; };
+
+async function raw(path: string, init: RequestInit & { token?: string } = {}) {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, { ...init, headers: { 'content-type': 'application/json', ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) } });
+  } catch { throw new ApiError('network', 0); }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(body?.error?.code ?? 'server_error', res.status, body?.error?.message);
+  return body;
+}
+async function adopt(b: any) {
+  session = { accessToken: b.accessToken, user: b.user, businessName: b.businessName };
+  await secure.set('refreshToken', b.refreshToken); await secure.set('businessId', b.user.businessId);
+  return session;
+}
+export async function activate(f: { licenseToken: string; username: string; password: string; fullName: string }) {
+  return adopt(await raw('/v1/activate', { method: 'POST', body: JSON.stringify({ ...f, installId: await installId(), deviceName: 'Android' }) }));
+}
+export async function login(f: { businessId: string; username: string; password: string }) {
+  return adopt(await raw('/v1/login', { method: 'POST', body: JSON.stringify({ ...f, installId: await installId(), deviceName: 'Android' }) }));
+}
+export async function restore(): Promise<Session | null> {
+  const rt = await secure.get('refreshToken'); if (!rt) return null;
+  try { return await adopt(await raw('/v1/refresh', { method: 'POST', body: JSON.stringify({ refreshToken: rt }) })); }
+  catch (e) { if (e instanceof ApiError && e.status !== 0) await logout(); return null; }
+}
+export async function logout() { session = null; await secure.remove('refreshToken'); }
+
+/** Authenticated call; one transparent refresh on 401, then the session is declared expired. */
+export async function call<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  if (!session) throw new ApiError('unauthorized', 401);
+  try { return await raw(path, { ...init, token: session.accessToken }); }
+  catch (e) {
+    if (e instanceof ApiError && e.status === 401 && (await restore())) return raw(path, { ...init, token: session!.accessToken });
+    if (e instanceof ApiError && (e.status === 401 || (e.status === 403 && /revoked|expired/.test(e.code)))) { await logout(); onExpired(); }
+    throw e;
+  }
+}

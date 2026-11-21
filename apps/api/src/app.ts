@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { cors } from 'hono/cors';
 import { verifyLicense, type OpResult, type SyncOp } from '@smartmanager/core';
 import type { Db } from './db.js';
 import { hashPassword, verifyPassword, signJwt, verifyJwt, sha256, randomToken, timingSafeEqual, type Claims } from './crypto.js';
@@ -39,6 +40,9 @@ export function createApp({ db, env, now = Date.now }: Deps) {
     const accessToken = await signJwt({ uid: user.id, bid: user.business_id, did: dev.id, role: user.role, exp: now() + ACCESS_MS }, env.JWT_SECRET);
     return { accessToken, refreshToken: refresh, expiresIn: ACCESS_MS, user: { id: user.id, username: user.username, role: user.role, businessId: user.business_id } };
   }
+
+  // Capacitor WebView origins (+ local dev). The API is token-authenticated, not cookie-based, so CORS is not an auth boundary.
+  app.use('*', cors({ origin: (o) => (/^(https?|capacitor):\/\/localhost(:\d+)?$/.test(o) ? o : null), allowHeaders: ['content-type', 'authorization', 'x-admin-key'], maxAge: 600 }));
 
   app.get('/health', (c) => c.json({ ok: true }));
 

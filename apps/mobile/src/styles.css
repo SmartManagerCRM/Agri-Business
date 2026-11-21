@@ -1,0 +1,26 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource/noto-sans-arabic/400.css";
+@import "@fontsource/noto-sans-arabic/600.css";
+@import "@fontsource/noto-sans-arabic/700.css";
+
+@theme {
+  --color-forest: #164B35;      /* primary dark green */
+  --color-leaf: #267A50;        /* secondary */
+  --color-fresh: #65A96B;       /* fresh green */
+  --color-mint: #EAF5EC;        /* light green */
+  --color-paper: #F7FAF7;       /* page background */
+  --color-gold: #D7A94B;        /* accent */
+  --color-gold-deep: #8A6A1F;   /* accent text: 4.9:1 on white (gold itself fails AA for text) */
+  --color-ink: #23352A;
+  --color-muted: #5F7266;       /* darkened from #718276 to reach 4.5:1 on paper/white */
+  --color-danger: #B3402F;
+  --font-sans: "Inter Variable", "Noto Sans Arabic", system-ui, sans-serif;
+  --shadow-card: 0 1px 2px rgb(22 75 53 / .06), 0 4px 16px rgb(22 75 53 / .06);
+}
+:root[dir="rtl"] { --font-sans: "Noto Sans Arabic", "Inter Variable", system-ui, sans-serif; }
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans); -webkit-tap-highlight-color: transparent; }
+@media (prefers-reduced-motion: no-preference) { .fade-in { animation: fade .25s ease-out both; } }
+@keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+:focus-visible { outline: 3px solid var(--color-gold); outline-offset: 2px; }

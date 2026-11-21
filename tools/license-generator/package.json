@@ -1,0 +1,7 @@
+{
+  "name": "@smartmanager/license-generator", "version": "0.1.0", "private": true, "type": "module",
+  "bin": { "smlicense": "src/cli.ts" },
+  "scripts": { "test": "vitest run", "typecheck": "tsc --noEmit", "start": "tsx src/cli.ts" },
+  "dependencies": { "@smartmanager/core": "*" },
+  "devDependencies": { "tsx": "^4.19.0", "typescript": "^5.8.0", "vitest": "^5.1.1", "@types/node": "^22.0.0" }
+}
