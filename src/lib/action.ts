@@ -34,7 +34,7 @@ export interface RunOpts { perm?: string; feature?: string; revalidate?: string[
 /**
  * Wrap a server action: authentication, permission, plan feature, validation, tenant-scoped transaction and friendly errors.
  */
-export function defineAction<S extends ZodTypeAny>(schema: S, opts: RunOpts, fn: (input: z.infer<S>, tx: Tx, ctx: Ctx, s: Session) => Promise<string | void | { redirect?: string; message?: string }>) {
+export function defineAction<S extends ZodTypeAny>(schema: S, opts: RunOpts, fn: (input: z.infer<S>, tx: Tx, ctx: Ctx, s: Session, fd: FormData) => Promise<string | void | { redirect?: string; message?: string }>) {
   return async (_prev: ActionState, fd: FormData): Promise<ActionState> => {
     try {
       const s = await getSession();
@@ -43,7 +43,7 @@ export function defineAction<S extends ZodTypeAny>(schema: S, opts: RunOpts, fn:
       if (opts.feature) assertFeature(s, opts.feature);
       const parsed = schema.safeParse(formToObject(fd));
       if (!parsed.success) return zodState(parsed.error);
-      const res = await tenantRun(s, (tx, ctx) => fn(parsed.data, tx, ctx, s));
+      const res = await tenantRun(s, (tx, ctx) => fn(parsed.data, tx, ctx, s, fd));
       for (const p of opts.revalidate ?? []) revalidatePath(p);
       if (typeof res === "string") return { ok: true, redirect: res };
       return { ok: true, ...(res ?? {}) };
