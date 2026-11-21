@@ -1,0 +1,13 @@
+name = "smartmanager-api"
+main = "src/worker.ts"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Create with: npx wrangler hyperdrive create smartmanager --connection-string="<NEON pooled URL>"
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "REPLACE_WITH_HYPERDRIVE_ID"
+
+[vars]
+LICENSE_PUBLIC_KEY = "REPLACE_WITH_PUBLIC_KEY_FROM_LICENSE_GENERATOR"
+# Secrets (never in this file):  wrangler secret put JWT_SECRET ; wrangler secret put ADMIN_API_KEY

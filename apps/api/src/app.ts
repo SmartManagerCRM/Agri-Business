@@ -1,0 +1,270 @@
+import { Hono, type Context } from 'hono';
+import { verifyLicense, type OpResult, type SyncOp } from '@smartmanager/core';
+import type { Db } from './db.js';
+import { hashPassword, verifyPassword, signJwt, verifyJwt, sha256, randomToken, timingSafeEqual, type Claims } from './crypto.js';
+import { can, type Role } from './permissions.js';
+import { BusinessError, createPurchase, receiveStock, withdrawStock, reconcile, type Actor } from './inventory.js';
+
+export interface Env { JWT_SECRET: string; LICENSE_PUBLIC_KEY: string; ADMIN_API_KEY: string }
+export interface Deps { db: Db; env: Env; now?: () => number }
+type Auth = { claims: Claims; perms: string[]; role: Role; actor: Actor };
+
+const ACCESS_MS = 15 * 60_000, REFRESH_MS = 30 * 86_400_000, MAX_FAILS = 5, LOCK_MS = 15 * 60_000;
+const MAX_OPS = 50; // keeps one request inside Workers' 50-subrequest / 10ms-CPU free limits
+
+export function createApp({ db, env, now = Date.now }: Deps) {
+  const app = new Hono<{ Variables: { auth: Auth } }>();
+  const err = (c: Context, status: number, code: string, message = code) => c.json({ error: { code, message } }, status as any);
+
+  async function audit(businessId: string | null, userId: string | null, action: string, detail: object = {}) {
+    await db.query('INSERT INTO audit_logs (business_id,user_id,action,detail,at) VALUES ($1,$2,$3,$4,$5)', [businessId, userId, action, JSON.stringify(detail), now()]);
+  }
+  const isFail = (s: unknown): s is { code: string } => typeof s === 'object' && s !== null && 'code' in s;
+  /** Issues tokens and registers/validates the device. Returns an error tuple instead of throwing. */
+  async function startSession(user: any, installId: string, deviceName: string) {
+    const lic = (await db.query(`SELECT license_id, status, expires_at::float8 exp, max_devices FROM licenses WHERE business_id=$1 AND status<>'revoked' ORDER BY issued_at DESC LIMIT 1`, [user.business_id]))[0];
+    if (!lic) return { code: 'license_revoked' as const };
+    if (lic.exp !== null && now() > lic.exp) return { code: 'license_expired' as const };
+    let dev = (await db.query('SELECT id, revoked FROM devices WHERE business_id=$1 AND install_id=$2', [user.business_id, installId]))[0];
+    if (dev?.revoked) return { code: 'device_revoked' as const };
+    if (!dev) {
+      const cnt = Number((await db.query('SELECT count(*) c FROM devices WHERE business_id=$1 AND NOT revoked', [user.business_id]))[0].c);
+      if (cnt >= lic.max_devices) return { code: 'device_limit' as const };
+      dev = { id: crypto.randomUUID() };
+      await db.query('INSERT INTO devices (id,business_id,install_id,name,registered_at) VALUES ($1,$2,$3,$4,$5)', [dev.id, user.business_id, installId, deviceName, now()]);
+    }
+    await db.query('UPDATE devices SET last_seen_at=$2 WHERE id=$1', [dev.id, now()]);
+    const refresh = randomToken();
+    await db.query('INSERT INTO refresh_tokens (token_hash,business_id,user_id,device_id,expires_at) VALUES ($1,$2,$3,$4,$5)', [await sha256(refresh), user.business_id, user.id, dev.id, now() + REFRESH_MS]);
+    const accessToken = await signJwt({ uid: user.id, bid: user.business_id, did: dev.id, role: user.role, exp: now() + ACCESS_MS }, env.JWT_SECRET);
+    return { accessToken, refreshToken: refresh, expiresIn: ACCESS_MS, user: { id: user.id, username: user.username, role: user.role, businessId: user.business_id } };
+  }
+
+  app.get('/health', (c) => c.json({ ok: true }));
+
+  // ---- Platform-owner endpoints (license generator / admin portal). Guarded by a secret, not a user. ----
+  const adminOnly = async (c: Context, next: () => Promise<void>) => {
+    const k = c.req.header('x-admin-key') ?? '';
+    if (!env.ADMIN_API_KEY || !timingSafeEqual(k, env.ADMIN_API_KEY)) return err(c, 401, 'unauthorized');
+    await next();
+  };
+  app.post('/v1/admin/licenses', adminOnly, async (c) => {
+    const { token } = await c.req.json();
+    const v = await verifyLicense(String(token), env.LICENSE_PUBLIC_KEY, now());
+    if (!v.ok && v.reason !== 'expired' && v.reason !== 'not_yet_valid') return err(c, 400, v.reason); // signature must be genuine
+    const p = (v as any).payload ?? JSON.parse(atob(String(token).split('.')[0].replace(/-/g, '+').replace(/_/g, '/')));
+    await db.query(`INSERT INTO licenses (license_id,license_key,business_id,business_name,type,expires_at,max_devices,modules,token,issued_at)
+                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (license_id) DO NOTHING`,
+      [p.licenseId, p.licenseKey, p.businessId, p.businessName, p.type, p.expiresAt, p.maxDevices, p.modules, token, p.issuedAt]);
+    await audit(p.businessId, null, 'license.registered', { licenseId: p.licenseId });
+    return c.json({ ok: true, licenseId: p.licenseId });
+  });
+  app.post('/v1/admin/licenses/:id/revoke', adminOnly, async (c) => {
+    const r = await db.query(`UPDATE licenses SET status='revoked', revoked_at=$2 WHERE license_id=$1 RETURNING business_id`, [c.req.param('id'), now()]);
+    if (!r.length) return err(c, 404, 'not_found');
+    await audit(r[0].business_id, null, 'license.revoked', { licenseId: c.req.param('id') });
+    return c.json({ ok: true });
+  });
+
+  // ---- First activation: license + owner account ----
+  app.post('/v1/activate', async (c) => {
+    const b = await c.req.json().catch(() => ({}));
+    const { licenseToken, username, password, fullName, installId, deviceName } = b;
+    if (!licenseToken || !username || !password || !installId) return err(c, 400, 'missing_fields');
+    if (String(password).length < 8) return err(c, 400, 'weak_password', 'password must be at least 8 characters');
+    const v = await verifyLicense(String(licenseToken), env.LICENSE_PUBLIC_KEY, now());
+    if (!v.ok) return err(c, 403, `license_${v.reason}`);
+    const p = v.payload;
+    const lic = (await db.query('SELECT status FROM licenses WHERE license_id=$1', [p.licenseId]))[0];
+    if (!lic) return err(c, 404, 'license_unknown', 'license has not been registered by SmartManager');
+    if (lic.status === 'revoked') return err(c, 403, 'license_revoked');
+    if (lic.status === 'active') return err(c, 409, 'already_activated', 'business already activated – sign in instead');
+    const userId = crypto.randomUUID(); const hash = await hashPassword(String(password));
+    try {
+      await db.transaction(async (tx) => {
+        // status flip is the activation lock: a concurrent second activation updates 0 rows
+        const u = await tx.query(`UPDATE licenses SET status='active', activated_at=$2 WHERE license_id=$1 AND status='issued' RETURNING 1`, [p.licenseId, now()]);
+        if (!u.length) throw new BusinessError('already_activated', 'already activated');
+        await tx.query('INSERT INTO businesses (id,name,created_at) VALUES ($1,$2,$3)', [p.businessId, p.businessName, now()]);
+        await tx.query(`INSERT INTO users (id,business_id,username,password_hash,full_name,role,created_at) VALUES ($1,$2,$3,$4,$5,'owner',$6)`,
+          [userId, p.businessId, String(username).toLowerCase(), hash, fullName ?? '', now()]);
+      });
+    } catch (e) {
+      if (e instanceof BusinessError) return err(c, 409, 'already_activated', 'business already activated – sign in instead');
+      throw e;
+    }
+    await audit(p.businessId, userId, 'business.activated', { licenseId: p.licenseId });
+    const s = await startSession({ id: userId, business_id: p.businessId, username: String(username).toLowerCase(), role: 'owner' }, installId, deviceName ?? '');
+    return isFail(s) ? err(c, 403, s.code) : c.json({ ...s, businessName: p.businessName, license: { type: p.type, expiresAt: p.expiresAt, maxDevices: p.maxDevices, modules: p.modules } }, 201);
+  });
+
+  app.post('/v1/login', async (c) => {
+    const { businessId, username, password, installId, deviceName } = await c.req.json().catch(() => ({} as any));
+    if (!businessId || !username || !password || !installId) return err(c, 400, 'missing_fields');
+    const u = (await db.query(`SELECT *, locked_until::float8 lu FROM users WHERE business_id=$1 AND username=$2`, [businessId, String(username).toLowerCase()]))[0];
+    if (!u) { await hashPassword('x'); return err(c, 401, 'invalid_credentials'); } // equalise timing
+    if (u.lu && u.lu > now()) return err(c, 429, 'locked', 'too many attempts, try later');
+    if (!(await verifyPassword(String(password), u.password_hash))) {
+      const fails = u.failed_logins + 1;
+      await db.query('UPDATE users SET failed_logins=$2, locked_until=$3 WHERE id=$1', [u.id, fails >= MAX_FAILS ? 0 : fails, fails >= MAX_FAILS ? now() + LOCK_MS : null]);
+      await audit(u.business_id, u.id, 'login.failed');
+      return err(c, 401, 'invalid_credentials');
+    }
+    if (u.suspended) return err(c, 403, 'user_suspended');
+    await db.query('UPDATE users SET failed_logins=0, locked_until=NULL WHERE id=$1', [u.id]);
+    const s = await startSession(u, installId, deviceName ?? '');
+    return isFail(s) ? err(c, 403, s.code) : c.json(s);
+  });
+
+  app.post('/v1/refresh', async (c) => {
+    const { refreshToken } = await c.req.json().catch(() => ({} as any));
+    if (!refreshToken) return err(c, 400, 'missing_fields');
+    const h = await sha256(String(refreshToken));
+    // rotation: a token can be consumed exactly once; reuse = theft signal → revoke the whole family for that device
+    const row = (await db.query(`UPDATE refresh_tokens SET used=true WHERE token_hash=$1 AND NOT used AND expires_at>$2 RETURNING user_id, device_id`, [h, now()]))[0];
+    if (!row) {
+      const reused = (await db.query('SELECT device_id FROM refresh_tokens WHERE token_hash=$1', [h]))[0];
+      if (reused) await db.query('UPDATE refresh_tokens SET used=true WHERE device_id=$1', [reused.device_id]);
+      return err(c, 401, 'invalid_refresh');
+    }
+    const u = (await db.query('SELECT * FROM users WHERE id=$1', [row.user_id]))[0];
+    const d = (await db.query('SELECT install_id, name FROM devices WHERE id=$1 AND NOT revoked', [row.device_id]))[0];
+    if (!u || u.suspended || !d) return err(c, 403, 'access_revoked');
+    const s = await startSession(u, d.install_id, d.name);
+    return isFail(s) ? err(c, 403, s.code) : c.json(s);
+  });
+
+  // ---- Authenticated area ----
+  app.use('/v1/*', async (c, next) => {
+    const p = c.req.path;
+    if (p === '/v1/login' || p === '/v1/activate' || p === '/v1/refresh' || p.startsWith('/v1/admin/')) return next();
+    const t = (c.req.header('authorization') ?? '').replace(/^Bearer /i, '');
+    const claims = t ? await verifyJwt(t, env.JWT_SECRET, now()) : null;
+    if (!claims) return err(c, 401, 'unauthorized');
+    // Live checks every request: suspension, device revocation and license state take effect immediately.
+    const r = (await db.query(`SELECT u.role, u.permissions, u.suspended, d.revoked,
+        (SELECT status FROM licenses l WHERE l.business_id=u.business_id AND l.status<>'revoked' ORDER BY issued_at DESC LIMIT 1) lic,
+        (SELECT expires_at::float8 FROM licenses l WHERE l.business_id=u.business_id AND l.status<>'revoked' ORDER BY issued_at DESC LIMIT 1) exp
+        FROM users u JOIN devices d ON d.id=$3 AND d.business_id=u.business_id WHERE u.id=$1 AND u.business_id=$2`, [claims.uid, claims.bid, claims.did]))[0];
+    if (!r || r.suspended || r.revoked) return err(c, 403, 'access_revoked');
+    if (!r.lic) return err(c, 403, 'license_revoked');
+    if (r.exp !== null && now() > r.exp) return err(c, 403, 'license_expired');
+    // business id comes ONLY from the verified token, never from the request body/query
+    c.set('auth', { claims, perms: r.permissions, role: r.role, actor: { businessId: claims.bid, userId: claims.uid, deviceId: claims.did } });
+    await next();
+  });
+  const need = (perm: string) => async (c: Context, next: () => Promise<void>) => {
+    const a = c.get('auth') as Auth; if (!can(a.role, a.perms, perm)) return err(c, 403, 'forbidden', `missing permission ${perm}`); await next();
+  };
+
+  app.get('/v1/me', (c) => { const a = c.get('auth') as Auth; return c.json({ userId: a.actor.userId, businessId: a.actor.businessId, role: a.role }); });
+
+  app.post('/v1/employees', need('users.manage'), async (c) => {
+    const a = c.get('auth') as Auth; const b = await c.req.json();
+    if (!b.username || !b.password || String(b.password).length < 8) return err(c, 400, 'invalid_employee');
+    const roles = ['general_manager', 'warehouse_manager', 'warehouse_operator', 'procurement_officer', 'sales_manager', 'accountant'];
+    if (!roles.includes(b.role)) return err(c, 400, 'invalid_role'); // only one owner per business
+    const id = crypto.randomUUID();
+    try {
+      await db.query(`INSERT INTO users (id,business_id,username,password_hash,full_name,role,permissions,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [id, a.actor.businessId, String(b.username).toLowerCase(), await hashPassword(String(b.password)), b.fullName ?? '', b.role, b.permissions ?? [], now()]);
+    } catch { return err(c, 409, 'username_taken'); }
+    await audit(a.actor.businessId, a.actor.userId, 'employee.created', { id, role: b.role });
+    return c.json({ id }, 201);
+  });
+  app.post('/v1/employees/:id/suspend', need('users.manage'), async (c) => {
+    const a = c.get('auth') as Auth;
+    const r = await db.query(`UPDATE users SET suspended=$3 WHERE id=$1 AND business_id=$2 AND role<>'owner' RETURNING id`, [c.req.param('id'), a.actor.businessId, (await c.req.json().catch(() => ({}))).suspended !== false]);
+    return r.length ? c.json({ ok: true }) : err(c, 404, 'not_found');
+  });
+  app.post('/v1/employees/:id/reset-password', need('users.manage'), async (c) => {
+    const a = c.get('auth') as Auth; const { password } = await c.req.json();
+    if (String(password ?? '').length < 8) return err(c, 400, 'weak_password');
+    const r = await db.query('UPDATE users SET password_hash=$3, failed_logins=0, locked_until=NULL WHERE id=$1 AND business_id=$2 RETURNING id', [c.req.param('id'), a.actor.businessId, await hashPassword(String(password))]);
+    if (!r.length) return err(c, 404, 'not_found');
+    await db.query('UPDATE refresh_tokens SET used=true WHERE user_id=$1', [c.req.param('id')]);
+    await audit(a.actor.businessId, a.actor.userId, 'employee.password_reset', { id: c.req.param('id') });
+    return c.json({ ok: true });
+  });
+  app.get('/v1/devices', need('devices.manage'), async (c) => {
+    const a = c.get('auth') as Auth;
+    return c.json(await db.query('SELECT id,name,revoked,registered_at::float8 registered_at,last_seen_at::float8 last_seen_at FROM devices WHERE business_id=$1 ORDER BY registered_at', [a.actor.businessId]));
+  });
+  app.post('/v1/devices/:id/revoke', need('devices.manage'), async (c) => {
+    const a = c.get('auth') as Auth;
+    const r = await db.query('UPDATE devices SET revoked=true WHERE id=$1 AND business_id=$2 RETURNING id', [c.req.param('id'), a.actor.businessId]);
+    if (!r.length) return err(c, 404, 'not_found');
+    await db.query('UPDATE refresh_tokens SET used=true WHERE device_id=$1', [c.req.param('id')]);
+    await audit(a.actor.businessId, a.actor.userId, 'device.revoked', { id: c.req.param('id') });
+    return c.json({ ok: true });
+  });
+
+  app.post('/v1/products', need('products.write'), async (c) => {
+    const a = c.get('auth') as Auth; const b = await c.req.json();
+    if (!b.name || !b.sku) return err(c, 400, 'invalid_product');
+    const id = b.id ?? crypto.randomUUID();
+    try {
+      await db.query(`INSERT INTO products (id,business_id,name,sku,category,variety,origin,storage_type,temp_min_c,temp_max_c,max_storage_days)
+                      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [id, a.actor.businessId, b.name, b.sku, b.category ?? null, b.variety ?? null, b.origin ?? null, b.storageType ?? 'refrigerated', b.tempMinC ?? null, b.tempMaxC ?? null, b.maxStorageDays ?? null]);
+    } catch (e: any) { return /unique|duplicate/i.test(e.message) ? err(c, 409, 'sku_taken') : err(c, 400, 'invalid_product', e.message); }
+    return c.json({ id }, 201);
+  });
+  app.get('/v1/products', need('products.read'), async (c) => {
+    const a = c.get('auth') as Auth;
+    return c.json(await db.query('SELECT * FROM products WHERE business_id=$1 AND NOT deleted ORDER BY name', [a.actor.businessId]));
+  });
+  app.get('/v1/inventory', need('stock.read'), async (c) => {
+    const a = c.get('auth') as Auth;
+    return c.json(await db.query(`SELECT product_id, lot_id, grade, location_id, qty_g::float8 qty_g, cost_millimes::float8 cost_millimes FROM inventory_balances WHERE business_id=$1 AND qty_g>0 ORDER BY received_at`, [a.actor.businessId]));
+  });
+  app.get('/v1/inventory/reconcile', need('stock.read'), async (c) => {
+    const a = c.get('auth') as Auth; const bad = await reconcile(db, a.actor.businessId);
+    return c.json({ ok: bad.length === 0, mismatches: bad });
+  });
+
+  // ---- Sync: idempotent, server-validated, one transaction per operation ----
+  const HANDLERS: Record<string, { perm: string; run: (tx: any, a: Actor, op: SyncOp) => Promise<any> }> = {
+    'purchase.create': { perm: 'purchase.write', run: (tx, a, op) => createPurchase(tx, a, op.payload) },
+    'stock.receive': { perm: 'stock.write', run: (tx, a, op) => receiveStock(tx, a, op.opId, op.payload) },
+    'stock.withdraw': { perm: 'stock.write', run: (tx, a, op) => withdrawStock(tx, a, op.opId, op.payload) },
+  };
+  app.post('/v1/sync/push', async (c) => {
+    const a = c.get('auth') as Auth; const body = await c.req.json().catch(() => null);
+    const ops: SyncOp[] = Array.isArray(body?.ops) ? body.ops : [];
+    if (!ops.length || ops.length > MAX_OPS) return err(c, 400, 'invalid_batch', `1..${MAX_OPS} ops per request`);
+    const results: OpResult[] = [];
+    for (const op of [...ops].sort((x, y) => x.seq - y.seq)) { // preserve device order
+      if (typeof op.opId !== 'string' || !op.opId) { results.push({ opId: String(op.opId), status: 'rejected', code: 'invalid_op', message: 'opId required' }); continue; }
+      const seen = (await db.query('SELECT 1 FROM sync_ops WHERE business_id=$1 AND op_id=$2', [a.actor.businessId, op.opId]))[0];
+      if (seen) { results.push({ opId: op.opId, status: 'duplicate' }); continue; }
+      const h = HANDLERS[op.kind];
+      let res: OpResult;
+      if (!h) res = { opId: op.opId, status: 'rejected', code: 'unknown_kind', message: op.kind };
+      else if (!can(a.role, a.perms, h.perm)) res = { opId: op.opId, status: 'rejected', code: 'forbidden', message: h.perm };
+      else {
+        try {
+          const out = await db.transaction(async (tx) => {
+            const r = await h.run(tx, a.actor, op);
+            await tx.query(`INSERT INTO sync_ops (business_id,op_id,device_id,seq,kind,status,result,received_at) VALUES ($1,$2,$3,$4,$5,'confirmed',$6,$7)`,
+              [a.actor.businessId, op.opId, a.actor.deviceId, op.seq, op.kind, JSON.stringify(r), now()]);
+            return r;
+          });
+          res = { opId: op.opId, status: 'confirmed', ...(out as object) } as OpResult;
+        } catch (e: any) {
+          if (e?.code === '23505' && /sync_ops/.test(String(e.constraint ?? e.message))) res = { opId: op.opId, status: 'duplicate' }; // lost a race with a retry
+          else if (e instanceof BusinessError) {
+            res = e.kind === 'conflict' ? { opId: op.opId, status: 'conflict', code: e.code, message: e.message } : { opId: op.opId, status: 'rejected', code: e.code, message: e.message };
+            await db.query(`INSERT INTO sync_ops (business_id,op_id,device_id,seq,kind,status,result,received_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
+              [a.actor.businessId, op.opId, a.actor.deviceId, op.seq, op.kind, res.status, JSON.stringify(res), now()]);
+          } else { console.error('sync op failed', e); res = { opId: op.opId, status: 'rejected', code: 'server_error', message: 'internal error' }; }
+        }
+      }
+      results.push(res);
+    }
+    return c.json({ results, serverTime: now() });
+  });
+
+  app.onError((e, c) => { console.error(e); return err(c, 500, 'server_error', 'internal error'); });
+  return app;
+}

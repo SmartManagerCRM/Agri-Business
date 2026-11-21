@@ -1,9 +1,9 @@
 node_modules
-.next
-storage
-backups
+dist
+.wrangler
+.dev.vars
+*.keystore
+*.jks
+license-private-key*
 .env
-.env.local
-*.tsbuildinfo
-next-env.d.ts
-coverage
+android/app/build
