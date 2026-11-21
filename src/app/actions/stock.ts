@@ -59,4 +59,3 @@ export const finishCleaningAction = defineAction(z.object({ crateId: zId }), { p
 
 export const temperatureAction = defineAction(z.object({ coldRoomId: zId, temperature: zNum, humidity: zNum.min(0).max(100).optional() }), { perm: "warehouses.manage" },
   async (i, tx, ctx) => { await recordTemperature(tx, ctx, { coldRoomId: i.coldRoomId, temperature: i.temperature, humidity: i.humidity ?? null }); return { message: "Reading recorded" }; });
-export { zOptId };

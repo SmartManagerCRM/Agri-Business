@@ -300,3 +300,23 @@ export async function recommendations(tx: Tx, ctx: Ctx, f: Filters = {}): Promis
 }
 
 export { profitCalc } from "@/lib/profit";
+
+export async function cashFlowSeries(tx: Tx, ctx: Ctx, f: Filters = {}, months = 12) {
+  const from = dateOrNull(f.from) ?? new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - (months - 1), 1)).toISOString().slice(0, 10);
+  const to = dateOrNull(f.to) ?? "9999-12-31";
+  const pay = await rows<{ m: string; inflow: number; outflow: number }>(tx, sql`select to_char(paid_at,'YYYY-MM') as m, coalesce(sum(case when direction='in' then amount_base end),0)::float8 as inflow, coalesce(sum(case when direction='out' then amount_base end),0)::float8 as outflow from payments where tenant_id = ${ctx.tenantId} and paid_at between ${from} and ${to} group by 1`);
+  const exp = await rows<{ m: string; v: number }>(tx, sql`select to_char(expense_date,'YYYY-MM') as m, sum(amount_base)::float8 as v from expenses where tenant_id = ${ctx.tenantId} and paid and expense_date between ${from} and ${to} group by 1`);
+  const keys = new Set([...pay.map((x) => x.m), ...exp.map((x) => x.m)]);
+  const P = new Map(pay.map((x) => [x.m, x])), E = new Map(exp.map((x) => [x.m, x.v]));
+  return [...keys].sort().map((m) => { const p = P.get(m); const out = (p?.outflow ?? 0) + (E.get(m) ?? 0); return { month: m, inflow: r2(p?.inflow ?? 0), outflow: r2(out), net: r2((p?.inflow ?? 0) - out) }; });
+}
+
+export async function lossesByProduct(tx: Tx, ctx: Ctx, f: Filters = {}) {
+  const from = dateOrNull(f.from), to = dateOrNull(f.to), prod = uuidOrNull(f.productId);
+  return rows<{ name: string; kg: number; value: number }>(tx, sql`
+    select name, sum(kg)::float8 as kg, sum(value)::float8 as value from (
+      select p.name, -t.qty_kg as kg, -t.value_base as value from inventory_transactions t join products p on p.id = t.product_id where t.tenant_id = ${ctx.tenantId} and t.type in ('loss','damage') ${from ? sql`and t.created_at >= ${from}::date` : sql``} ${to ? sql`and t.created_at < ${to}::date + 1` : sql``} ${prod ? sql`and t.product_id = ${prod}` : sql``}
+      union all
+      select p.name, pl.kg, pl.value_base from processing_lines pl join processing_operations po on po.id = pl.operation_id join products p on p.id = po.product_id where pl.tenant_id = ${ctx.tenantId} and pl.direction in ('loss','damaged') ${from ? sql`and po.processed_at >= ${from}` : sql``} ${to ? sql`and po.processed_at <= ${to}` : sql``} ${prod ? sql`and po.product_id = ${prod}` : sql``}
+    ) x group by name order by kg desc limit 10`);
+}

@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { destroySession, login, createSessionCookie } from "@/lib/auth";
 import { withBypass } from "@/db";
+import { platformSettings } from "@/db/schema";
+import { eq } from "drizzle-orm";
 import { provisionTenant } from "@/services/tenants";
 import { BizError } from "@/services/common";
 import { errState, formToObject, type ActionState } from "@/lib/action";
@@ -32,7 +34,11 @@ export async function registerAction(_: ActionState, fd: FormData): Promise<Acti
     await throttle("register", 8);
     const p = z.object({ companyName: z.string().min(2, "Required").max(120), ownerName: z.string().min(2, "Required").max(120), email: z.string().email("Invalid email"), password: z.string().min(10, "At least 10 characters"), language: z.enum(["en", "fr", "ar"]).default("en"), currency: z.string().length(3).default("TND"), planCode: z.string().optional() }).safeParse(formToObject(fd));
     if (!p.success) return { error: "Please check the highlighted fields", fieldErrors: Object.fromEntries(p.error.issues.map((i) => [i.path.join("."), i.message])) };
-    const { owner } = await withBypass((tx) => provisionTenant(tx, p.data));
+    const { owner } = await withBypass(async (tx) => {
+      const [open] = await tx.select().from(platformSettings).where(eq(platformSettings.key, "registrationOpen"));
+      if (open && open.value === false) throw new BizError("New registrations are currently closed");
+      return provisionTenant(tx, p.data);
+    });
     await createSessionCookie(owner.id);
     return { ok: true, redirect: "/app/welcome" };
   } catch (e) { return errState(e); }

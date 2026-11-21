@@ -69,7 +69,7 @@ export function Stat({ label, value, hint, tone, href, estimate }: { label: stri
 
 export type Col<T> = { key: string; label: string; render?: (row: T) => ReactNode; align?: "end" | "start"; className?: string };
 
-export async function DataTable<T extends Record<string, unknown>>({ cols, rows, empty, rowHref }: { cols: Col<T>[]; rows: T[]; empty?: string; rowHref?: (r: T) => string }) {
+export async function DataTable<T extends object>({ cols, rows, empty, rowHref }: { cols: Col<T>[]; rows: T[]; empty?: string; rowHref?: (r: T) => string }) {
   const t = await getT();
   if (!rows.length) return <p className="px-4 py-8 text-center text-sm text-slate-500">{t(empty ?? "No records yet.")}</p>;
   return (
@@ -78,9 +78,9 @@ export async function DataTable<T extends Record<string, unknown>>({ cols, rows,
         <thead><tr>{cols.map((c) => <th key={c.key} className={clsx("th", c.align === "end" && "!text-end")}>{t(c.label)}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={(r.id as string) ?? i} className="hover:bg-brand-50/50">
+            <tr key={((r as Record<string, unknown>).id as string) ?? i} className="hover:bg-brand-50/50">
               {cols.map((c, ci) => {
-                const content = c.render ? c.render(r) : (r[c.key] as ReactNode) ?? "—";
+                const content = c.render ? c.render(r) : ((r as Record<string, unknown>)[c.key] as ReactNode) ?? "—";
                 return <td key={c.key} className={clsx("td", c.align === "end" && "text-end tabular-nums", c.className)}>
                   {rowHref && ci === 0 ? <Link href={rowHref(r)} className="font-medium text-brand-700 hover:underline">{content}</Link> : content}
                 </td>;
