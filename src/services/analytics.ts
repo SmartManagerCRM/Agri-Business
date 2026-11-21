@@ -286,7 +286,7 @@ export function evaluateLot(l: LotStockRow, storageAccrued: number, price: Price
 
 export async function recommendations(tx: Tx, ctx: Ctx, f: Filters = {}): Promise<Recommendation[]> {
   const t = await getTenant(tx, ctx);
-  const [lots, storage, prices, rooms] = await Promise.all([lotsInStock(tx, ctx, f), storageCostByLot(tx, ctx), marketPriceInfo(tx, ctx), coldRoomOccupancy(tx, ctx)]);
+  const lots = await lotsInStock(tx, ctx, f); const storage = await storageCostByLot(tx, ctx); const prices = await marketPriceInfo(tx, ctx); const rooms = await coldRoomOccupancy(tx, ctx);
   const lotRooms = await rows<{ lotId: string; roomId: string }>(tx, sql`select distinct lot_id as "lotId", cold_room_id as "roomId" from inventory_balances where tenant_id = ${ctx.tenantId} and cold_room_id is not null and qty_kg > 0`);
   const roomBad = new Set(rooms.filter((r) => r.currentTemp !== null && ((r.tempMax !== null && r.currentTemp > r.tempMax + 0.001) || (r.tempMin !== null && r.currentTemp < r.tempMin - 0.001))).map((r) => r.id));
   const roomRate = new Map<string, number>();

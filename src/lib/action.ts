@@ -1,5 +1,6 @@
 import "server-only";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { ZodError, type ZodTypeAny, z } from "zod";
 import type { Tx } from "@/db";
 import { assertCan, assertFeature, getSession, tenantRun, type Session } from "./auth";
@@ -45,13 +46,17 @@ export function defineAction<S extends ZodTypeAny>(schema: S, opts: RunOpts, fn:
       if (!parsed.success) return zodState(parsed.error);
       const res = await tenantRun(s, (tx, ctx) => fn(parsed.data, tx, ctx, s, fd));
       for (const p of opts.revalidate ?? []) revalidatePath(p);
-      if (typeof res === "string") return { ok: true, redirect: res };
-      return { ok: true, ...(res ?? {}) };
+      const target = typeof res === "string" ? res : res?.redirect;
+      if (target) redirect(target);
+      return { ok: true, ...(typeof res === "object" && res ? res : {}) };
     } catch (e) {
+      if (isRedirect(e)) throw e;
       return errState(e);
     }
   };
 }
+
+export const isRedirect = (e: unknown) => typeof (e as { digest?: unknown })?.digest === "string" && ((e as { digest: string }).digest).startsWith("NEXT_REDIRECT");
 
 export function zodState(e: ZodError): ActionState {
   const fieldErrors: Record<string, string> = {};

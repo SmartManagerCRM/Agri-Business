@@ -17,7 +17,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const fin = can(s, "finance.view"), analytics = hasFeature(s, "finance_analytics"), cr = hasFeature(s, "crates");
   const d = await tenantRun(s, async (tx, ctx) => {
     await throttledAlerts(tx, ctx);
-    const [sum, monthly, stock, aging, rooms, lots, losses, prices] = await Promise.all([companySummary(tx, ctx, sp), monthlySeries(tx, ctx, sp), stockByProduct(tx, ctx, sp), stockAging(tx, ctx, sp), coldRoomOccupancy(tx, ctx, sp.warehouseId), lotsInStock(tx, ctx, sp), lossesByProduct(tx, ctx, sp), marketPriceInfo(tx, ctx)]);
+    const sum = await companySummary(tx, ctx, sp), monthly = await monthlySeries(tx, ctx, sp), stock = await stockByProduct(tx, ctx, sp), aging = await stockAging(tx, ctx, sp), rooms = await coldRoomOccupancy(tx, ctx, sp.warehouseId), lots = await lotsInStock(tx, ctx, sp), losses = await lossesByProduct(tx, ctx, sp), prices = await marketPriceInfo(tx, ctx);
     const prod = analytics ? await productProfitability(tx, ctx, sp) : [];
     const lotP = analytics ? await lotProfitability(tx, ctx, sp) : [];
     const recs = analytics ? await recommendations(tx, ctx, sp) : [];

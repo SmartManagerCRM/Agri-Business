@@ -1,0 +1,18 @@
+# Self-hosting example: app + PostgreSQL. Copy .env.example to .env and edit secrets first.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment: { POSTGRES_USER: smart, POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?set}, POSTGRES_DB: smartmanager }
+    volumes: [pgdata:/var/lib/postgresql/data]
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on: [db]
+    env_file: .env
+    environment:
+      MIGRATION_DATABASE_URL: postgres://smart:${DB_OWNER_PASSWORD}@db:5432/smartmanager
+      DATABASE_URL: postgres://smart_app:${DB_APP_PASSWORD:?set}@db:5432/smartmanager
+    ports: ["3000:3000"]
+    volumes: [files:/app/storage]
+volumes: { pgdata: {}, files: {} }

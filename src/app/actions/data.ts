@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { z, type ZodTypeAny } from "zod";
@@ -7,7 +8,7 @@ import * as S from "@/db/schema";
 import { assertCan, assertFeature, getSession, tenantRun } from "@/lib/auth";
 import { ENTITIES, loadOptions, type EntityField } from "@/lib/entities";
 import { audit, BizError } from "@/services/common";
-import { errState, formToObject, zodState, type ActionState } from "@/lib/action";
+import { errState, formToObject, isRedirect, zodState, type ActionState } from "@/lib/action";
 import { ALLOWED_MIME, MAX_FILE, putFile } from "@/lib/storage";
 
 function fieldSchema(f: EntityField, staticOpts?: string[]): ZodTypeAny {
@@ -86,8 +87,8 @@ export async function saveEntityAction(_prev: ActionState, fd: FormData): Promis
     });
     if ("zerr" in res && res.zerr) return zodState(res.zerr);
     revalidatePath(`/app/data/${ent.key}`);
-    return { ok: true, redirect: `/app/data/${ent.key}`, message: "Saved" };
-  } catch (e) { return errState(e); }
+    redirect(`/app/data/${ent.key}`);
+  } catch (e) { if (isRedirect(e)) throw e; return errState(e); }
 }
 
 export async function deleteEntityAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -105,6 +106,6 @@ export async function deleteEntityAction(_prev: ActionState, fd: FormData): Prom
       await tx.delete(table).where(and(eq(table.id, String(raw.__id)), eq(table.tenantId, ctx.tenantId)));
       await audit(tx, ctx, "delete", ent.key, String(raw.__id), before, null);
     });
-    return { ok: true, redirect: `/app/data/${ent.key}` };
-  } catch (e) { return errState(e); }
+    redirect(`/app/data/${ent.key}`);
+  } catch (e) { if (isRedirect(e)) throw e; return errState(e); }
 }

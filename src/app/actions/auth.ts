@@ -7,7 +7,7 @@ import { platformSettings } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { provisionTenant } from "@/services/tenants";
 import { BizError } from "@/services/common";
-import { errState, formToObject, type ActionState } from "@/lib/action";
+import { errState, formToObject, isRedirect, type ActionState } from "@/lib/action";
 import { headers } from "next/headers";
 
 const attempts = new Map<string, { n: number; t: number }>();
@@ -25,8 +25,8 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
     if (!p.success) return { error: "Enter your email and password" };
     const r = await login(p.data.email, p.data.password);
     if (!r.ok) return { error: r.error };
-    return { ok: true, redirect: r.superAdmin ? "/admin" : "/app" };
-  } catch (e) { return errState(e); }
+    redirect(r.superAdmin ? "/admin" : "/app");
+  } catch (e) { if (isRedirect(e)) throw e; return errState(e); }
 }
 
 export async function registerAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -40,8 +40,8 @@ export async function registerAction(_: ActionState, fd: FormData): Promise<Acti
       return provisionTenant(tx, p.data);
     });
     await createSessionCookie(owner.id);
-    return { ok: true, redirect: "/app/welcome" };
-  } catch (e) { return errState(e); }
+    redirect("/app/welcome");
+  } catch (e) { if (isRedirect(e)) throw e; return errState(e); }
 }
 
 export async function logoutAction() { await destroySession(); redirect("/login"); }
