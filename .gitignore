@@ -9,3 +9,4 @@ license-private-key*
 android/app/build
 *.apk
 *.aab
+final/
