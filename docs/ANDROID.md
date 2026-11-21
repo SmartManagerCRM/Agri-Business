@@ -12,7 +12,8 @@ node scripts/gen-icons.cjs                            # only if the brand mark c
 cd android && ./gradlew assembleDebug                 # → app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## Release signing (do this once, keep the key forever)
+## Release signing (do this once, on YOUR machine, keep the key forever)
+The pipeline is verified (`assembleRelease` builds); it produces an unsigned APK until you provide your key. The APK shipped from the first build is **debug-signed**: fine for testing on your own phones, but not for distribution to customers (the Android debug key is public, so anyone could sign a lookalike update).
 Android only updates an installed app when the new APK is signed with the **same key**. Losing the key means customers must uninstall and lose local data.
 
 ```bash

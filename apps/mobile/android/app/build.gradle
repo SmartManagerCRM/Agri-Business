@@ -16,8 +16,20 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            // Keystore + passwords come from the environment only, never from the repo. See docs/ANDROID.md.
+            if (System.getenv('SM_KEYSTORE')) {
+                storeFile file(System.getenv('SM_KEYSTORE'))
+                storePassword System.getenv('SM_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('SM_KEY_ALIAS') ?: 'smartmanager'
+                keyPassword System.getenv('SM_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (System.getenv('SM_KEYSTORE')) { signingConfig signingConfigs.release }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

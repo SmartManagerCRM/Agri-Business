@@ -7,3 +7,5 @@ dist
 license-private-key*
 .env
 android/app/build
+*.apk
+*.aab
