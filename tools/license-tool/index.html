@@ -117,6 +117,19 @@ const b64u = {
 const canonical = (v) => Array.isArray(v) ? `[${v.map(canonical).join(',')}]` : v && typeof v === 'object'
   ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}` : JSON.stringify(v);
 
+/* Copy that also works on pages Chrome treats as insecure (e.g. content:// files on Android). */
+async function copyText(text) {
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* fall through */ }
+  const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  document.body.removeChild(ta); return ok;
+}
+/* Last resort: show the token selected so it can be copied by long-press. */
+function showManualCopy(text, where) {
+  $(where).innerHTML = '<div class="msg warn">Your browser blocked automatic copy. Press and hold on the text below, choose “Select all”, then “Copy”.</div><textarea id="manualBox" readonly></textarea>';
+  const t = $('manualBox'); t.value = text; t.focus(); t.select();
+}
 let S = null; // unlocked state: { priv, pub, adminKey, apiUrl, history, key, salt }
 const msg = (id, text, cls = 'err') => { $(id).innerHTML = text ? `<div class="msg ${cls}">${text.replace(/</g, '&lt;')}</div>` : ''; };
 const show = (id, on) => $(id).classList.toggle('hidden', !on);
@@ -232,7 +245,11 @@ $('btnCreate').onclick = async () => {
   catch (e) { $('rStatus').innerHTML = `<div class="msg err">Not registered yet: ${e.message.replace(/</g, '&lt;')}<br>The customer cannot activate until it is registered. Fix the problem, then press "Register" in the list below.</div>`; }
   renderHistory(); $('biz').value = '';
 };
-$('btnCopy').onclick = async () => { $('rToken').select(); try { await navigator.clipboard.writeText($('rToken').value); } catch { document.execCommand('copy'); } $('btnCopy').textContent = 'Copied ✓'; setTimeout(() => ($('btnCopy').textContent = 'Copy token'), 1500); };
+$('btnCopy').onclick = async () => {
+  const t = $('rToken').value;
+  if (await copyText(t)) { $('btnCopy').textContent = 'Copied ✓'; setTimeout(() => ($('btnCopy').textContent = 'Copy token'), 1500); }
+  else { $('rToken').focus(); $('rToken').select(); $('rToken').setSelectionRange(0, t.length); msg('rStatus', 'Automatic copy is blocked here. The token is selected above: press and hold on it, then choose “Copy”.', 'warn'); }
+};
 const label = (r) => ({ lifetime: 'Lifetime', annual: 'Annual', six_months: '6 months', custom: 'Custom' }[r.type]);
 const fmt = (t) => (t ? new Date(t).toISOString().slice(0, 10) : 'never');
 function renderHistory() {
@@ -245,7 +262,7 @@ function renderHistory() {
 $('hist').onclick = async (e) => {
   const b = e.target.closest('button'); if (!b) return; const r = S.history[+b.dataset.i];
   try {
-    if (b.dataset.a === 'copy') { await navigator.clipboard.writeText(r.token); b.textContent = 'Copied ✓'; return; }
+    if (b.dataset.a === 'copy') { if (await copyText(r.token)) { b.textContent = 'Copied ✓'; } else showManualCopy(r.token, 'histMsg'); return; }
     if (b.dataset.a === 'reg') { await register(r); msg('histMsg', 'Registered.', 'ok'); }
     if (b.dataset.a === 'rev') {
       if (!confirm(`Revoke the license of "${r.businessName}"? Their app stops working immediately. This cannot be undone.`)) return;

@@ -2,6 +2,7 @@
 const { chromium } = require('playwright'); const assert = require('node:assert/strict'); const path = require('node:path');
 const API = 'http://localhost:8787', FILE = 'file://' + path.resolve(__dirname, '../index.html'), OUT = process.env.SHOTS ?? '.';
 const post = (p, b, h = {}) => fetch(API + p, { method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify(b) }).then(async (r) => ({ s: r.status, b: await r.json().catch(() => ({})) }));
+let token0;
 (async () => {
   const br = await chromium.launch(); const ctx = await br.newContext({ viewport: { width: 900, height: 900 } }); const page = await ctx.newPage(); const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
@@ -25,6 +26,12 @@ const post = (p, b, h = {}) => fetch(API + p, { method: 'POST', headers: { 'cont
   await page.getByText('Ready: registered on the server').waitFor();
   const token = await page.inputValue('#rToken'); const key = await page.textContent('#rKey'); assert.match(key, /^SMAB(-[2-9A-HJKMNP-Z]{4}){4}$/);
   await page.screenshot({ path: `${OUT}/t2-created.png` });
+  // copy must work even where the Clipboard API is blocked (Android content:// pages)
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
+  await page.click('#btnCopy'); await page.getByRole('button', { name: 'Copied ✓' }).waitFor();
+  await page.evaluate(() => { document.execCommand = () => false; });           // …and if even that fails, show a manual-copy box
+  await page.locator('tr', { hasText: 'Zitouna' }).getByRole('button', { name: 'Copy token' }).click(); await page.getByText('blocked automatic copy').waitFor();
+  assert.equal(await page.inputValue('#manualBox'), token0 = await page.inputValue('#rToken'));
   // the token must activate a real business on the server, with the right terms
   const act = await post('/v1/activate', { licenseToken: token, username: 'owner', password: 'correct-horse', installId: 'phone-1' });
   assert.equal(act.s, 201, JSON.stringify(act.b)); assert.equal(act.b.license.maxDevices, 2); assert.equal(act.b.businessName, 'Société Zitouna');
