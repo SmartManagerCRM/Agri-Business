@@ -62,6 +62,7 @@
 
   <!-- 3. Main -->
   <div id="main" class="hidden">
+    <div id="backupBanner" class="msg warn hidden"><b>Download your key backup now.</b> If this browser data is lost, or you open this tool from a different place, a new key is created and your server will refuse it. <button class="small" id="btnBackup2">Download key backup</button></div>
     <section class="card">
       <h2>New license</h2>
       <label for="biz">Business name</label><input id="biz" placeholder="e.g. Ferme El Baraka">
@@ -98,6 +99,9 @@
         <div id="setMsg"></div>
         <p><button class="ghost" id="btnSaveSettings">Save settings</button> <button class="ghost" id="btnBackup">Download key backup</button> <button class="danger" id="btnLock">Lock</button></p>
         <p class="hint">Backup: keep the downloaded file somewhere safe (USB stick). It is encrypted; you still need your passphrase to use it.</p>
+        <hr style="border:0;border-top:1px solid #e1ece3;margin:16px 0">
+        <p><button class="danger" id="btnReplaceKey">Replace the server's key with this one</button></p>
+        <p class="hint">Use this only if the server says it already trusts a different key and you no longer have the original (for example you opened this tool from a new location). Licenses created with the old key can no longer be activated; businesses that are already activated keep working.</p>
       </details>
     </section>
   </div>
@@ -143,14 +147,14 @@ async function persist() {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const secret = JSON.stringify({ priv: S.priv, adminKey: S.adminKey });
   const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, S.key, enc.encode(secret)));
-  localStorage.setItem(STORE, JSON.stringify({ v: 1, pub: S.pub, salt: b64u.enc(S.salt), iv: b64u.enc(iv), data: b64u.enc(data), apiUrl: S.apiUrl, history: S.history, keyPublished: S.keyPublished }));
+  localStorage.setItem(STORE, JSON.stringify({ v: 1, pub: S.pub, salt: b64u.enc(S.salt), iv: b64u.enc(iv), data: b64u.enc(data), apiUrl: S.apiUrl, history: S.history, keyPublished: S.keyPublished, backedUp: S.backedUp }));
 }
 async function openVault(blob, pass) {
   const salt = b64u.dec(blob.salt), key = await derive(pass, salt);
   try {
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64u.dec(blob.iv) }, key, b64u.dec(blob.data));
     const s = JSON.parse(dec.decode(plain));
-    return { priv: s.priv, adminKey: s.adminKey || '', pub: blob.pub, apiUrl: blob.apiUrl || DEFAULT_API, history: blob.history || [], keyPublished: !!blob.keyPublished, key, salt };
+    return { priv: s.priv, adminKey: s.adminKey || '', pub: blob.pub, apiUrl: blob.apiUrl || DEFAULT_API, history: blob.history || [], keyPublished: !!blob.keyPublished, backedUp: !!blob.backedUp, key, salt };
   } catch { return null; }
 }
 
@@ -169,7 +173,7 @@ $('btnCreateKey').onclick = async () => {
   const priv = b64u.enc(new Uint8Array(await crypto.subtle.exportKey('pkcs8', kp.privateKey)));
   const pub = b64u.enc(new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey)));
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  S = { priv, pub, adminKey: '', apiUrl: DEFAULT_API, history: [], keyPublished: false, key: await derive(a, salt), salt };
+  S = { priv, pub, adminKey: '', apiUrl: DEFAULT_API, history: [], keyPublished: false, backedUp: false, key: await derive(a, salt), salt };
   await persist(); enter(true);
 };
 $('restoreFile').onchange = async (e) => {
@@ -184,7 +188,7 @@ $('btnUnlock').onclick = async () => {
 $('pwU').onkeydown = (e) => { if (e.key === 'Enter') $('btnUnlock').click(); };
 function enter(first) {
   show('setup', false); show('unlock', false); show('main', true);
-  $('apiUrl').value = S.apiUrl; $('adminKey').value = S.adminKey; renderHistory();
+  $('apiUrl').value = S.apiUrl; $('adminKey').value = S.adminKey; renderHistory(); show('backupBanner', !S.backedUp);
   if (first || !S.adminKey) { $('settings').open = true; msg('setMsg', 'Paste the server admin key below and press Save settings. You only need to do this once.', 'warn'); }
 }
 $('btnLock').onclick = () => location.reload();
@@ -201,7 +205,7 @@ async function api(path, body) {
 async function ensureKeyPublished() {   // tells the server which public key verifies your licenses (once)
   if (S.keyPublished) return;
   try { await api('/v1/admin/license-key', { publicKey: S.pub }); }
-  catch (e) { if (!/key_already_set/.test(e.message)) throw e; throw new Error('This server already trusts a different license key. Use the key backup you made originally, or contact support.'); }
+  catch (e) { if (!/key_already_set/.test(e.message)) throw e; $('settings').open = true; throw new Error('This server already trusts a different license key (usually because this tool was opened from a different place, which makes a new key). Open “Settings & backup” below and press “Replace the server\'s key with this one”, or restore your original key backup.'); }
   S.keyPublished = true; await persist();
 }
 async function register(rec) {
@@ -214,9 +218,16 @@ $('btnSaveSettings').onclick = async () => {
   if (u.replace(/\/$/, '') !== S.apiUrl.replace(/\/$/, '')) S.keyPublished = false;
   S.apiUrl = u; S.adminKey = $('adminKey').value.trim(); await persist(); msg('setMsg', 'Saved.', 'ok');
 };
-$('btnBackup').onclick = () => {
+async function downloadBackup() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([localStorage.getItem(STORE)], { type: 'application/json' }));
-  a.download = 'smartmanager-key-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  a.download = 'smartmanager-key-backup.json'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  S.backedUp = true; await persist(); show('backupBanner', false); msg('setMsg', 'Backup downloaded (look in your Downloads folder). Keep it safe.', 'ok');
+}
+$('btnBackup').onclick = downloadBackup; $('btnBackup2').onclick = downloadBackup;
+$('btnReplaceKey').onclick = async () => {
+  if (!confirm("Replace the server's license key with this tool's key?\n\nLicenses made with the previous key can no longer be activated. Businesses already activated keep working.")) return;
+  try { await api('/v1/admin/license-key', { publicKey: S.pub, replace: true }); S.keyPublished = true; await persist(); msg('setMsg', "Done. The server now trusts this tool's key. Press “Register” on any license that was not registered.", 'ok'); }
+  catch (e) { msg('setMsg', e.message); }
 };
 
 /* ---------- licenses ---------- */

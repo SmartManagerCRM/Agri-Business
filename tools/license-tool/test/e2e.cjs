@@ -19,6 +19,14 @@ let token0;
   await page.fill('#adminKey', 'wrong'); await page.click('#btnSaveSettings');
   await page.fill('#biz', 'Ferme El Baraka'); await page.click('#btnCreate'); await page.getByText('admin key is wrong').waitFor();
   await page.fill('#adminKey', 'dev-admin'); await page.click('#btnSaveSettings');
+  // server already trusts a DIFFERENT key (e.g. tool opened from a new location) -> clear message, then replace works
+  assert.equal((await post('/v1/admin/license-key', { publicKey: 'A'.repeat(43) }, { 'x-admin-key': 'dev-admin' })).s, 200);
+  await page.getByRole('button', { name: 'Register' }).click(); await page.getByText('already trusts a different license key').first().waitFor();
+  await page.screenshot({ path: `${OUT}/t4-keyconflict.png` });
+  page.once('dialog', (d) => d.accept()); await page.click('#btnReplaceKey'); await page.getByText('now trusts this tool').waitFor();
+  // backup banner disappears once the backup is downloaded
+  assert.ok(await page.locator('#backupBanner').isVisible());
+  const dl = page.waitForEvent('download'); await page.click('#btnBackup2'); assert.equal((await dl).suggestedFilename(), 'smartmanager-key-backup.json'); assert.ok(!(await page.locator('#backupBanner').isVisible()));
   // register the not-yet-registered one from the list
   await page.getByRole('button', { name: 'Register' }).click(); await page.getByText('Registered.').waitFor();
   // a normal, custom-duration license
