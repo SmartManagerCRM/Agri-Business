@@ -70,7 +70,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
 export function OutcomeBanner({ o }: { o: Outcome | null }) {
   const { t } = useT(); if (!o) return null;
   if (o.state === 'confirmed') return <div role="status" className="flex items-center gap-2 rounded-xl bg-mint px-4 py-3 text-sm text-forest"><CheckCircle2 size={18} aria-hidden />{t('sync.confirmed')}</div>;
-  if (o.state === 'pending') return <div role="status" className="flex items-center gap-2 rounded-xl bg-gold/20 px-4 py-3 text-sm text-gold-deep"><CloudOff size={18} aria-hidden /><span>{t('sync.local')} — {t('sync.pending')}</span></div>;
+  if (o.state === 'pending') return <div role="status" className="flex items-start gap-2 rounded-xl bg-gold/20 px-4 py-3 text-sm text-gold-deep"><CloudOff size={18} aria-hidden className="mt-0.5 shrink-0" /><span>{t('sync.local')} — {t('sync.pending')}{o.detail ? <span className="mt-1 block text-xs opacity-80">{t('sync.error')}: {o.detail}</span> : null}</span></div>;
   return <div role="alert" className="flex items-start gap-2 rounded-xl bg-danger/10 px-4 py-3 text-sm text-danger"><AlertTriangle size={18} aria-hidden className="mt-0.5 shrink-0" /><span>{t('sync.failed')}: {t(`errors.${o.code}`, { defaultValue: o.message || o.code })}</span></div>;
 }
 export const ClockHint = ({ children }: { children: ReactNode }) => <p className="flex items-center gap-1.5 text-xs text-muted"><Clock size={14} aria-hidden />{children}</p>;

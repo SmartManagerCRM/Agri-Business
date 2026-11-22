@@ -18,9 +18,10 @@ export const setOnExpired = (f: () => void) => { onExpired = f; };
 async function raw(path: string, init: RequestInit & { token?: string } = {}) {
   if (!apiBase()) throw new ApiError('no_server', 0);
   let res: Response;
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 25_000);      // a hung request must never block everything behind it
   try {
-    res = await fetch(`${apiBase()}${path}`, { ...init, headers: { 'content-type': 'application/json', ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) } });
-  } catch { throw new ApiError('network', 0); }
+    res = await fetch(`${apiBase()}${path}`, { ...init, signal: ctl.signal, headers: { 'content-type': 'application/json', ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) } });
+  } catch { throw new ApiError('network', 0); } finally { clearTimeout(timer); }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(body?.error?.code ?? 'server_error', res.status, body?.error?.message);
   return body;

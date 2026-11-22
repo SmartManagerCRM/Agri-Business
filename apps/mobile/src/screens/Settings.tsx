@@ -14,13 +14,16 @@ import { LangSwitch } from '../ui/LangSwitch';
 const semverGt = (a: string, b: string) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0); } return false; };
 
 export function SyncPanel() {
-  const { t } = useTranslation(); const lang = useLang(); const st = useSyncExternalStore(subscribeSync, getSyncState); const [failed, setFailed] = useState<any[]>([]);
-  useEffect(() => { void getStore().then((s) => s.list('failed')).then(setFailed); }, [st.counts.failed, st.flushing]);
+  const { t } = useTranslation(); const lang = useLang(); const st = useSyncExternalStore(subscribeSync, getSyncState); const [failed, setFailed] = useState<any[]>([]); const [queue, setQueue] = useState<any[]>([]);
+  useEffect(() => { void getStore().then(async (s) => { setFailed(await s.list('failed')); setQueue(await s.list('pending')); }); }, [st.counts.failed, st.counts.pending, st.flushing]);
   return (
     <Card className="space-y-2"><div className="flex items-center justify-between"><h3 className="font-semibold">{t('sync.title')}</h3><Badge tone={st.online ? 'ok' : 'warn'}>{st.online ? t('sync.online') : t('sync.offline')}</Badge></div>
       <div className="grid grid-cols-3 gap-2 text-center text-xs"><div className="rounded-xl bg-mint p-2"><div className="text-lg font-semibold">{st.counts.pending}</div>{t('sync.pending')}</div><div className="rounded-xl bg-mint p-2"><div className="text-lg font-semibold">{st.counts.confirmed}</div>{t('sync.confirmed')}</div><div className={`rounded-xl p-2 ${st.counts.failed ? 'bg-danger/10 text-danger' : 'bg-mint'}`}><div className="text-lg font-semibold">{st.counts.failed}</div>{t('sync.failed')}</div></div>
       <p className="text-xs text-muted">{t('sync.last')}: {st.lastSync ? fmtDate(st.lastSync, lang) + ' ' + new Date(st.lastSync).toLocaleTimeString() : '—'}</p>
-      <Button variant="ghost" className="flex w-full items-center justify-center gap-2" disabled={st.flushing} onClick={() => void flushNow()}><RefreshCw size={16} className={st.flushing ? 'animate-spin' : ''} aria-hidden />{t('sync.now')}</Button>
+      <Button variant="ghost" className="flex w-full items-center justify-center gap-2" disabled={st.flushing} onClick={() => void flushNow(true)}><RefreshCw size={16} className={st.flushing ? 'animate-spin' : ''} aria-hidden />{t('sync.now')}</Button>
+      {st.lastError && <p role="alert" className="rounded-xl bg-danger/10 p-3 text-xs text-danger">{t('sync.error')}: {st.lastError}</p>}
+      {queue.length > 0 && <div className="space-y-1"><h4 className="text-xs font-semibold uppercase text-muted">{t('sync.queue')}</h4>{queue.map((r) => <div key={r.op.opId} className="flex justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs"><span className="truncate">{r.op.kind}{r.op.payload?.entity ? ` · ${r.op.payload.entity}` : ''}</span><span className="shrink-0 text-muted">{t('sync.attempts', { n: r.attempts })}</span></div>)}</div>}
+      <p className="break-all text-[11px] text-muted">{t('sync.server')}: {apiBase()}</p>
       {failed.map((r) => <div key={r.op.opId} className="space-y-1 rounded-xl bg-danger/10 p-3 text-sm"><div className="font-medium text-danger">{r.op.kind} · {t(`errors.${r.result?.code}`, { defaultValue: r.lastError ?? '' })}</div><p className="text-xs text-muted">{t('sync.failedHint')}</p><div className="flex gap-2"><Button variant="ghost" className="!min-h-9 flex-1 !text-xs" onClick={() => void retryOp(r.op.opId)}>{t('common.retry')}</Button><Button variant="danger" className="!min-h-9 flex-1 !text-xs" onClick={() => void discardOp(r.op.opId)}>{t('common.discard')}</Button></div></div>)}
       {st.counts.pending > 0 && !st.online && <p className="flex items-center gap-1.5 text-xs text-gold-deep"><CloudOff size={14} aria-hidden />{t('sync.waiting')}</p>}</Card>
   );
