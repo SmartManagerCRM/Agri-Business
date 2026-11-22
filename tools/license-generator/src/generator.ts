@@ -57,3 +57,9 @@ export async function revokeRemote(apiUrl: string, adminKey: string, licenseId: 
   const r = await fetchImpl(`${apiUrl.replace(/\/$/, '')}/v1/admin/licenses/${encodeURIComponent(licenseId)}/revoke`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-key': adminKey }, body: '{}' });
   if (!r.ok) throw new Error(`API revoke failed: ${r.status}`);
 }
+
+/** One-time: tell the server which PUBLIC key verifies your licenses. */
+export async function publishKey(apiUrl: string, adminKey: string, publicKey: string, replace = false, fetchImpl: typeof fetch = fetch) {
+  const r = await fetchImpl(`${apiUrl.replace(/\/$/, '')}/v1/admin/license-key`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-key': adminKey }, body: JSON.stringify({ publicKey, replace }) });
+  if (!r.ok) throw new Error(`API rejected key: ${r.status} ${await r.text()}`);
+}

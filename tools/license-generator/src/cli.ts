@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { generateKeyPair } from '@smartmanager/core';
 import { seal, open, type VaultFile } from './vault.js';
-import { issue, replace, publish, revokeRemote, check, ALL_MODULES, type IssuedRecord } from './generator.js';
+import { issue, replace, publish, publishKey, revokeRemote, check, ALL_MODULES, type IssuedRecord } from './generator.js';
 
 const dir = process.env.SMLICENSE_HOME ?? join(homedir(), '.smartmanager-licenses');
 const keyFile = join(dir, 'signing-key.vault.json'), historyFile = join(dir, 'issued.json');
@@ -34,6 +34,7 @@ try {
       console.log(`Signing key created: ${keyFile}\n\nBACK UP THIS FILE AND YOUR PASSPHRASE OFFLINE. If lost, all licenses must be re-issued.\n\nPublic key (embed in app + set LICENSE_PUBLIC_KEY on the Worker):\n${kp.publicKeyRaw}`);
       break;
     }
+    case 'publish-key': { const { url, key } = api(); if (!url || !key) throw new Error('set SM_API_URL and SM_ADMIN_KEY first'); await publishKey(url, key, (JSON.parse(readFileSync(keyFile, 'utf8')) as VaultFile).publicKey, rest.includes('--replace')); console.log('Server now trusts your license key.'); break; }
     case 'public-key': console.log((JSON.parse(readFileSync(keyFile, 'utf8')) as VaultFile).publicKey); break;
     case 'create': {
       const rec = await issue({ businessName: flag(rest, 'business') ?? '', businessId: flag(rest, 'business-id'), type: (flag(rest, 'type') ?? 'annual') as any,
@@ -58,6 +59,6 @@ try {
       const { url, key } = api(); if (url && key) { await publish(url, key, out.fresh.token); await revokeRemote(url, key, r.licenseId); }
       save([...h.filter((x) => x.licenseId !== r.licenseId), out.old, out.fresh]); console.log(`New license ${out.fresh.licenseKey}\n${out.fresh.token}`); break;
     }
-    default: console.log('smlicense init | public-key | create --business "Name" --type lifetime|annual|six_months|custom [--days N] [--devices N] [--modules a,b] [--offline] | list | publish <id> | verify <token> | revoke <id> | transfer <id> [--devices N]');
+    default: console.log('smlicense init | public-key | publish-key [--replace] | create --business "Name" --type lifetime|annual|six_months|custom [--days N] [--devices N] [--modules a,b] [--offline] | list | publish <id> | verify <token> | revoke <id> | transfer <id> [--devices N]');
   }
 } catch (e: any) { console.error(`Error: ${e.message}`); process.exit(1); }

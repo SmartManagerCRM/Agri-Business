@@ -1,12 +1,12 @@
 /** Local dev/e2e server: real API code on an in-process Postgres (PGlite). `npx tsx dev/local.ts` */
 import { serve } from '@hono/node-server';
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { generateKeyPair, signLicense } from '@smartmanager/core';
 import { createApp } from '../src/app.js';
 
 const pg = new PGlite();
-await pg.exec(readFileSync(new URL('../migrations/0001_foundation.sql', import.meta.url), 'utf8'));
+{ const d = new URL('../migrations/', import.meta.url); for (const f of readdirSync(d).filter((x) => x.endsWith('.sql')).sort()) await pg.exec(readFileSync(new URL(f, d), 'utf8')); }
 const db = { query: async (s: string, p?: unknown[]) => (await pg.query(s, p as any[])).rows as any[],
   transaction: <T,>(fn: (t: any) => Promise<T>) => pg.transaction((t) => fn({ query: async (s: string, p?: unknown[]) => (await t.query(s, p as any[])).rows })) };
 const keys = await generateKeyPair();

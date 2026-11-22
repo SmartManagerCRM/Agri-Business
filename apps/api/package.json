@@ -6,10 +6,13 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "dev": "wrangler dev", "dev:local": "tsx dev/local.ts", "migrate": "tsx scripts/migrate.ts",
+    "dev": "wrangler dev",
+    "dev:local": "tsx dev/local.ts",
+    "migrate": "tsx scripts/migrate.ts",
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.1",
     "@smartmanager/core": "*",
     "hono": "^4.6.0",
     "pg": "^8.13.0"

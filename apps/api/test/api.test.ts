@@ -204,3 +204,21 @@ describe('sync, inventory ledger & idempotency', () => {
     expect((await S.call('POST', '/v1/sync/push', { ops: many }, b.access)).status).toBe(400);
   });
 });
+
+describe('license public key bootstrap (no env key)', () => {
+  it('refuses licenses until the key is registered, then works; replacing needs an explicit flag', async () => {
+    const T = await setup({ envKey: false });
+    const admin2 = { 'x-admin-key': 'admin-key' };
+    const { token } = await T.mkLicense({}, false);
+    expect((await T.call('POST', '/v1/admin/licenses', { token }, undefined, admin2)).body.error.code).toBe('license_key_not_configured');
+    expect((await T.call('POST', '/v1/activate', { licenseToken: token, username: 'o', password: 'password1', installId: 'd' })).status).toBe(503);
+    expect((await T.call('POST', '/v1/admin/license-key', { publicKey: T.keys.publicKeyRaw })).status).toBe(401);          // needs admin key
+    expect((await T.call('POST', '/v1/admin/license-key', { publicKey: 'short' }, undefined, admin2)).status).toBe(400);
+    expect((await T.call('POST', '/v1/admin/license-key', { publicKey: T.keys.publicKeyRaw }, undefined, admin2)).status).toBe(200);
+    expect((await T.call('POST', '/v1/admin/licenses', { token }, undefined, admin2)).status).toBe(200);
+    const other = (await generateKeyPair()).publicKeyRaw;
+    expect((await T.call('POST', '/v1/admin/license-key', { publicKey: other }, undefined, admin2)).body.error.code).toBe('key_already_set');
+    expect((await T.call('POST', '/v1/admin/license-key', { publicKey: other, replace: true }, undefined, admin2)).status).toBe(200);
+    expect((await T.call('POST', '/v1/activate', { licenseToken: token, username: 'o', password: 'password1', installId: 'd' })).body.error.code).toBe('license_bad_signature'); // old licenses no longer verify
+  }, 60_000);
+});

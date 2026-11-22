@@ -6,7 +6,7 @@ import { hashPassword, verifyPassword, signJwt, verifyJwt, sha256, randomToken, 
 import { can, type Role } from './permissions.js';
 import { BusinessError, createPurchase, receiveStock, withdrawStock, reconcile, type Actor } from './inventory.js';
 
-export interface Env { JWT_SECRET: string; LICENSE_PUBLIC_KEY: string; ADMIN_API_KEY: string }
+export interface Env { JWT_SECRET: string; LICENSE_PUBLIC_KEY?: string; ADMIN_API_KEY: string }
 export interface Deps { db: Db; env: Env; now?: () => number }
 type Auth = { claims: Claims; perms: string[]; role: Role; actor: Actor };
 
@@ -17,6 +17,13 @@ export function createApp({ db, env, now = Date.now }: Deps) {
   const app = new Hono<{ Variables: { auth: Auth } }>();
   const err = (c: Context, status: number, code: string, message = code) => c.json({ error: { code, message } }, status as any);
 
+  /** License PUBLIC key: from env if set, otherwise from platform_settings (set once via the admin API). */
+  let cachedKey = '';
+  async function pubKey(): Promise<string> {
+    if (env.LICENSE_PUBLIC_KEY) return env.LICENSE_PUBLIC_KEY;
+    if (!cachedKey) cachedKey = (await db.query("SELECT value FROM platform_settings WHERE key='license_public_key'"))[0]?.value ?? '';
+    return cachedKey;
+  }
   async function audit(businessId: string | null, userId: string | null, action: string, detail: object = {}) {
     await db.query('INSERT INTO audit_logs (business_id,user_id,action,detail,at) VALUES ($1,$2,$3,$4,$5)', [businessId, userId, action, JSON.stringify(detail), now()]);
   }
@@ -54,7 +61,8 @@ export function createApp({ db, env, now = Date.now }: Deps) {
   };
   app.post('/v1/admin/licenses', adminOnly, async (c) => {
     const { token } = await c.req.json();
-    const v = await verifyLicense(String(token), env.LICENSE_PUBLIC_KEY, now());
+    const key = await pubKey(); if (!key) return err(c, 503, 'license_key_not_configured', 'set the license public key first');
+    const v = await verifyLicense(String(token), key, now());
     if (!v.ok && v.reason !== 'expired' && v.reason !== 'not_yet_valid') return err(c, 400, v.reason); // signature must be genuine
     const p = (v as any).payload ?? JSON.parse(atob(String(token).split('.')[0].replace(/-/g, '+').replace(/_/g, '/')));
     await db.query(`INSERT INTO licenses (license_id,license_key,business_id,business_name,type,expires_at,max_devices,modules,token,issued_at)
@@ -62,6 +70,16 @@ export function createApp({ db, env, now = Date.now }: Deps) {
       [p.licenseId, p.licenseKey, p.businessId, p.businessName, p.type, p.expiresAt, p.maxDevices, p.modules, token, p.issuedAt]);
     await audit(p.businessId, null, 'license.registered', { licenseId: p.licenseId });
     return c.json({ ok: true, licenseId: p.licenseId });
+  });
+  // One-time trust-root setup. Replacing an existing key invalidates every issued license, so it needs an explicit flag.
+  app.post('/v1/admin/license-key', adminOnly, async (c) => {
+    const { publicKey, replace } = await c.req.json().catch(() => ({} as any));
+    if (typeof publicKey !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(publicKey)) return err(c, 400, 'invalid_public_key', 'expected a 32-byte Ed25519 key, base64url');
+    const cur = await pubKey();
+    if (cur && cur !== publicKey && replace !== true) return err(c, 409, 'key_already_set', 'pass replace:true to replace (invalidates all issued licenses)');
+    await db.query(`INSERT INTO platform_settings (key,value,set_at) VALUES ('license_public_key',$1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, set_at=EXCLUDED.set_at`, [publicKey, now()]);
+    cachedKey = publicKey; await audit(null, null, 'license_key.set', { replaced: !!cur && cur !== publicKey });
+    return c.json({ ok: true });
   });
   app.post('/v1/admin/licenses/:id/revoke', adminOnly, async (c) => {
     const r = await db.query(`UPDATE licenses SET status='revoked', revoked_at=$2 WHERE license_id=$1 RETURNING business_id`, [c.req.param('id'), now()]);
@@ -76,7 +94,8 @@ export function createApp({ db, env, now = Date.now }: Deps) {
     const { licenseToken, username, password, fullName, installId, deviceName } = b;
     if (!licenseToken || !username || !password || !installId) return err(c, 400, 'missing_fields');
     if (String(password).length < 8) return err(c, 400, 'weak_password', 'password must be at least 8 characters');
-    const v = await verifyLicense(String(licenseToken), env.LICENSE_PUBLIC_KEY, now());
+    const key = await pubKey(); if (!key) return err(c, 503, 'license_key_not_configured');
+    const v = await verifyLicense(String(licenseToken), key, now());
     if (!v.ok) return err(c, 403, `license_${v.reason}`);
     const p = v.payload;
     const lic = (await db.query('SELECT status FROM licenses WHERE license_id=$1', [p.licenseId]))[0];

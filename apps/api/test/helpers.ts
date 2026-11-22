@@ -1,19 +1,20 @@
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { generateKeyPair, signLicense, type LicensePayload } from '@smartmanager/core';
 import { createApp } from '../src/app.js';
 import type { Db } from '../src/db.js';
 
-export async function setup() {
+export async function setup(opts: { envKey?: boolean } = {}) {
   const pg = new PGlite();
-  await pg.exec(readFileSync(new URL('../migrations/0001_foundation.sql', import.meta.url), 'utf8'));
+  const mdir = new URL('../migrations/', import.meta.url);
+  for (const f of readdirSync(mdir).filter((x) => x.endsWith('.sql')).sort()) await pg.exec(readFileSync(new URL(f, mdir), 'utf8'));
   const db: Db = {
     query: async (sql, params) => (await pg.query(sql, params as any[])).rows as any[],
     transaction: (fn) => pg.transaction((t) => fn({ query: async (sql, params) => (await t.query(sql, params as any[])).rows as any[] })),
   };
   const keys = await generateKeyPair();
   const clock = { t: Date.UTC(2026, 10, 21, 8) };
-  const env = { JWT_SECRET: 'test-secret-test-secret-test-secret', LICENSE_PUBLIC_KEY: keys.publicKeyRaw, ADMIN_API_KEY: 'admin-key' };
+  const env = { JWT_SECRET: 'test-secret-test-secret-test-secret', LICENSE_PUBLIC_KEY: opts.envKey === false ? '' : keys.publicKeyRaw, ADMIN_API_KEY: 'admin-key' };
   const app = createApp({ db, env, now: () => clock.t });
   const call = async (method: string, path: string, body?: unknown, token?: string, extra: Record<string, string> = {}) => {
     const r = await app.request(path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra }, body: body === undefined ? undefined : JSON.stringify(body) });

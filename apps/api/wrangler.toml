@@ -3,11 +3,10 @@ main = "src/worker.ts"
 compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
 
-# Create with: npx wrangler hyperdrive create smartmanager --connection-string="<NEON pooled URL>"
-[[hyperdrive]]
-binding = "HYPERDRIVE"
-id = "REPLACE_WITH_HYPERDRIVE_ID"
+# Optional (faster, pooled): create a Hyperdrive config and uncomment. Without it the Worker uses the DATABASE_URL secret + Neon serverless driver.
+# [[hyperdrive]]
+# binding = "HYPERDRIVE"
+# id = "<hyperdrive id>"
 
-[vars]
-LICENSE_PUBLIC_KEY = "REPLACE_WITH_PUBLIC_KEY_FROM_LICENSE_GENERATOR"
-# Secrets (never in this file):  wrangler secret put JWT_SECRET ; wrangler secret put ADMIN_API_KEY
+# The license PUBLIC key is registered once via POST /v1/admin/license-key (see generator: smlicense publish-key).
+# Secrets (never in this file): wrangler secret put JWT_SECRET / ADMIN_API_KEY / DATABASE_URL
