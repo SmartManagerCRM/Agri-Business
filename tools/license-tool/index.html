@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartManager License Generator</title>
+<style>
+  :root { --forest:#164B35; --leaf:#267A50; --fresh:#65A96B; --mint:#EAF5EC; --paper:#F7FAF7; --gold:#D7A94B; --ink:#23352A; --muted:#5F7266; --danger:#B3402F; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.5 system-ui, "Segoe UI", sans-serif; }
+  header { background:var(--forest); color:#fff; padding:16px 20px; display:flex; align-items:center; gap:12px; }
+  header svg { flex:none; } header b { font-size:18px; } header small { display:block; color:var(--mint); letter-spacing:.12em; font-size:11px; text-transform:uppercase; }
+  main { max-width:760px; margin:0 auto; padding:20px; }
+  .card { background:#fff; border-radius:16px; box-shadow:0 1px 3px rgb(22 75 53 / .12); padding:20px; margin-bottom:16px; }
+  h2 { margin:0 0 12px; font-size:18px; color:var(--forest); }
+  label { display:block; font-weight:600; margin:12px 0 4px; font-size:14px; }
+  input, select { width:100%; padding:11px 12px; font:inherit; border:1px solid #b9d3bf; border-radius:10px; background:#fff; }
+  input:focus, select:focus, button:focus-visible { outline:3px solid var(--gold); outline-offset:1px; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; } @media (max-width:560px) { .row { grid-template-columns:1fr; } }
+  button { font:inherit; font-weight:600; border:0; border-radius:10px; padding:11px 18px; cursor:pointer; background:var(--forest); color:#fff; }
+  button:hover { background:var(--leaf); } button:disabled { opacity:.5; cursor:default; }
+  button.ghost { background:var(--mint); color:var(--forest); } button.danger { background:#f6e3df; color:var(--danger); }
+  button.small { padding:6px 12px; font-size:13px; }
+  .hint { color:var(--muted); font-size:13px; margin:4px 0 0; }
+  .msg { padding:10px 14px; border-radius:10px; margin:12px 0; font-size:14px; } .err { background:#f6e3df; color:var(--danger); } .ok { background:var(--mint); color:var(--forest); } .warn { background:#fbf1d9; color:#6b4f0f; }
+  textarea { width:100%; min-height:92px; font:12px/1.4 ui-monospace, Consolas, monospace; padding:10px; border:1px solid #b9d3bf; border-radius:10px; word-break:break-all; background:var(--paper); }
+  table { width:100%; border-collapse:collapse; font-size:14px; } th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #e1ece3; vertical-align:middle; } th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; font-weight:600; background:var(--mint); color:var(--forest); } .tag.bad { background:#f6e3df; color:var(--danger); } .tag.wait { background:#fbf1d9; color:#6b4f0f; }
+  .big { font-size:22px; font-weight:700; letter-spacing:.04em; color:var(--forest); font-family:ui-monospace, Consolas, monospace; }
+  details summary { cursor:pointer; font-weight:600; color:var(--muted); padding:6px 0; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <svg width="40" height="40" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#0f3a29"/><path d="M32 11c11 4 18 12 18 22 0 10-8 18-18 18S14 43 14 33c0-10 7-18 18-22Z" fill="#65A96B"/><path d="M32 11c11 4 18 12 18 22 0 10-8 18-18 18V11Z" fill="#267A50"/><path d="M32 52V30m0 8-8-7m8 1 8-8" stroke="#F7FAF7" stroke-width="2.6" stroke-linecap="round" fill="none"/><circle cx="24" cy="31" r="3" fill="#D7A94B"/><circle cx="40" cy="24" r="3" fill="#D7A94B"/><circle cx="32" cy="30" r="3.2" fill="#F7FAF7"/></svg>
+  <div><b>SmartManager</b><small>License Generator</small></div>
+</header>
+<main>
+  <div id="unsupported" class="msg err hidden">This browser cannot create secure licenses. Please open this file in the latest Google Chrome, Microsoft Edge or Firefox.</div>
+
+  <!-- 1. First time: create key -->
+  <section id="setup" class="card hidden">
+    <h2>First-time setup</h2>
+    <p>Choose a passphrase. It locks your license key on this computer. <b>Write it down</b>: without it you cannot issue licenses.</p>
+    <label for="pw1">Passphrase (at least 12 characters)</label><input id="pw1" type="password" autocomplete="new-password">
+    <label for="pw2">Repeat passphrase</label><input id="pw2" type="password" autocomplete="new-password">
+    <div id="setupMsg"></div>
+    <p><button id="btnCreateKey">Create my license key</button></p>
+    <details><summary>I already have a backup file</summary>
+      <p class="hint">Choose the backup you downloaded earlier (smartmanager-key-backup.json).</p><input id="restoreFile" type="file" accept=".json,application/json">
+    </details>
+  </section>
+
+  <!-- 2. Unlock -->
+  <section id="unlock" class="card hidden">
+    <h2>Unlock</h2>
+    <label for="pwU">Passphrase</label><input id="pwU" type="password" autocomplete="current-password">
+    <div id="unlockMsg"></div>
+    <p><button id="btnUnlock">Unlock</button></p>
+  </section>
+
+  <!-- 3. Main -->
+  <div id="main" class="hidden">
+    <section class="card">
+      <h2>New license</h2>
+      <label for="biz">Business name</label><input id="biz" placeholder="e.g. Ferme El Baraka">
+      <div class="row">
+        <div><label for="type">License type</label>
+          <select id="type"><option value="annual">Annual (1 year)</option><option value="six_months">6 months</option><option value="lifetime">Lifetime</option><option value="custom">Custom days…</option></select></div>
+        <div><label for="devices">Number of phones allowed</label><input id="devices" type="number" min="1" max="1000" value="3"></div>
+      </div>
+      <div id="customWrap" class="hidden"><label for="days">Number of days</label><input id="days" type="number" min="1" max="36500" value="30"></div>
+      <div id="createMsg"></div>
+      <p><button id="btnCreate">Create license</button></p>
+    </section>
+
+    <section id="result" class="card hidden">
+      <h2>License created</h2>
+      <div class="hint">License key</div><div class="big" id="rKey"></div>
+      <p id="rInfo" class="hint"></p>
+      <div id="rStatus"></div>
+      <label for="rToken">Activation token — give this to the customer</label>
+      <textarea id="rToken" readonly></textarea>
+      <p><button id="btnCopy">Copy token</button></p>
+    </section>
+
+    <section class="card">
+      <h2>Issued licenses</h2>
+      <div id="hist"></div>
+    </section>
+
+    <section class="card">
+      <details id="settings"><summary>Settings &amp; backup</summary>
+        <label for="apiUrl">Server address</label><input id="apiUrl">
+        <label for="adminKey">Server admin key</label><input id="adminKey" type="password" autocomplete="off" placeholder="paste once; stored encrypted on this computer">
+        <p class="hint">The admin key lets this tool register licenses on your server. It is stored encrypted with your passphrase.</p>
+        <div id="setMsg"></div>
+        <p><button class="ghost" id="btnSaveSettings">Save settings</button> <button class="ghost" id="btnBackup">Download key backup</button> <button class="danger" id="btnLock">Lock</button></p>
+        <p class="hint">Backup: keep the downloaded file somewhere safe (USB stick). It is encrypted; you still need your passphrase to use it.</p>
+      </details>
+    </section>
+  </div>
+</main>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const STORE = 'smartmanager-license-tool-v1';
+const DEFAULT_API = 'https://smartmanager-api.smartmanagers.workers.dev';
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64u = {
+  enc: (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  dec: (s) => { const p = s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4); return Uint8Array.from(atob(p), (c) => c.charCodeAt(0)); },
+};
+/* Same canonical JSON as the server: keys sorted, so the signature always verifies. */
+const canonical = (v) => Array.isArray(v) ? `[${v.map(canonical).join(',')}]` : v && typeof v === 'object'
+  ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}` : JSON.stringify(v);
+
+let S = null; // unlocked state: { priv, pub, adminKey, apiUrl, history, key, salt }
+const msg = (id, text, cls = 'err') => { $(id).innerHTML = text ? `<div class="msg ${cls}">${text.replace(/</g, '&lt;')}</div>` : ''; };
+const show = (id, on) => $(id).classList.toggle('hidden', !on);
+const load = () => { try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { return null; } };
+
+async function derive(pass, salt) {
+  const k = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000 }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function persist() {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const secret = JSON.stringify({ priv: S.priv, adminKey: S.adminKey });
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, S.key, enc.encode(secret)));
+  localStorage.setItem(STORE, JSON.stringify({ v: 1, pub: S.pub, salt: b64u.enc(S.salt), iv: b64u.enc(iv), data: b64u.enc(data), apiUrl: S.apiUrl, history: S.history, keyPublished: S.keyPublished }));
+}
+async function openVault(blob, pass) {
+  const salt = b64u.dec(blob.salt), key = await derive(pass, salt);
+  try {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64u.dec(blob.iv) }, key, b64u.dec(blob.data));
+    const s = JSON.parse(dec.decode(plain));
+    return { priv: s.priv, adminKey: s.adminKey || '', pub: blob.pub, apiUrl: blob.apiUrl || DEFAULT_API, history: blob.history || [], keyPublished: !!blob.keyPublished, key, salt };
+  } catch { return null; }
+}
+
+/* ---------- start ---------- */
+async function start() {
+  try { const k = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']); if (!k.privateKey) throw 0; }
+  catch { show('unsupported', true); return; }
+  show(load() ? 'unlock' : 'setup', true);
+}
+$('btnCreateKey').onclick = async () => {
+  const a = $('pw1').value, b = $('pw2').value;
+  if (a.length < 12) return msg('setupMsg', 'The passphrase must have at least 12 characters.');
+  if (a !== b) return msg('setupMsg', 'The two passphrases are different.');
+  $('btnCreateKey').disabled = true; msg('setupMsg', 'Creating your key…', 'ok');
+  const kp = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+  const priv = b64u.enc(new Uint8Array(await crypto.subtle.exportKey('pkcs8', kp.privateKey)));
+  const pub = b64u.enc(new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey)));
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  S = { priv, pub, adminKey: '', apiUrl: DEFAULT_API, history: [], keyPublished: false, key: await derive(a, salt), salt };
+  await persist(); enter(true);
+};
+$('restoreFile').onchange = async (e) => {
+  try { const blob = JSON.parse(await e.target.files[0].text()); if (!blob.salt || !blob.data || !blob.pub) throw 0; localStorage.setItem(STORE, JSON.stringify(blob)); show('setup', false); show('unlock', true); msg('unlockMsg', 'Backup loaded. Enter the passphrase it was created with.', 'ok'); }
+  catch { msg('setupMsg', 'That file is not a valid backup.'); }
+};
+$('btnUnlock').onclick = async () => {
+  const s = await openVault(load(), $('pwU').value);
+  if (!s) return msg('unlockMsg', 'Wrong passphrase.');
+  S = s; $('pwU').value = ''; enter(false);
+};
+$('pwU').onkeydown = (e) => { if (e.key === 'Enter') $('btnUnlock').click(); };
+function enter(first) {
+  show('setup', false); show('unlock', false); show('main', true);
+  $('apiUrl').value = S.apiUrl; $('adminKey').value = S.adminKey; renderHistory();
+  if (first || !S.adminKey) { $('settings').open = true; msg('setMsg', 'Paste the server admin key below and press Save settings. You only need to do this once.', 'warn'); }
+}
+$('btnLock').onclick = () => location.reload();
+
+/* ---------- server ---------- */
+async function api(path, body) {
+  if (!S.adminKey) throw new Error('Open "Settings & backup" and enter the server admin key first.');
+  let r; try { r = await fetch(S.apiUrl.replace(/\/$/, '') + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-key': S.adminKey }, body: JSON.stringify(body || {}) }); }
+  catch { throw new Error('Cannot reach the server. Check your internet connection and the server address.'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(r.status === 401 ? 'The server admin key is wrong.' : `Server said: ${j?.error?.code || r.status}${j?.error?.message ? ' — ' + j.error.message : ''}`);
+  return j;
+}
+async function ensureKeyPublished() {   // tells the server which public key verifies your licenses (once)
+  if (S.keyPublished) return;
+  try { await api('/v1/admin/license-key', { publicKey: S.pub }); }
+  catch (e) { if (!/key_already_set/.test(e.message)) throw e; throw new Error('This server already trusts a different license key. Use the key backup you made originally, or contact support.'); }
+  S.keyPublished = true; await persist();
+}
+async function register(rec) {
+  await ensureKeyPublished(); await api('/v1/admin/licenses', { token: rec.token });
+  rec.status = 'active'; await persist();
+}
+$('btnSaveSettings').onclick = async () => {
+  const u = $('apiUrl').value.trim();
+  if (!/^https:\/\/|^http:\/\/localhost/.test(u)) return msg('setMsg', 'The server address must start with https://');
+  if (u.replace(/\/$/, '') !== S.apiUrl.replace(/\/$/, '')) S.keyPublished = false;
+  S.apiUrl = u; S.adminKey = $('adminKey').value.trim(); await persist(); msg('setMsg', 'Saved.', 'ok');
+};
+$('btnBackup').onclick = () => {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([localStorage.getItem(STORE)], { type: 'application/json' }));
+  a.download = 'smartmanager-key-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+
+/* ---------- licenses ---------- */
+const ALL_MODULES = ['core', 'purchasing', 'storage', 'inventory', 'processing', 'packaging', 'market', 'sales', 'finance', 'reports', 'assistant'];
+const ALPHA = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const newKey = () => 'SMAB-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => ALPHA[b % ALPHA.length]).join('').match(/.{4}/g).join('-');
+const DAY = 86400000;
+$('type').onchange = () => show('customWrap', $('type').value === 'custom');
+$('btnCreate').onclick = async () => {
+  const name = $('biz').value.trim(), type = $('type').value, devices = parseInt($('devices').value, 10), days = parseInt($('days').value, 10);
+  if (!name) return msg('createMsg', 'Please type the business name.');
+  if (!(devices >= 1 && devices <= 1000)) return msg('createMsg', 'Number of phones must be between 1 and 1000.');
+  if (type === 'custom' && !(days >= 1 && days <= 36500)) return msg('createMsg', 'Number of days must be between 1 and 36500.');
+  const now = Date.now(), dur = { lifetime: null, annual: 365 * DAY, six_months: 183 * DAY, custom: days * DAY }[type];
+  const p = { v: 1, licenseId: 'LIC-' + crypto.randomUUID(), licenseKey: newKey(), businessId: crypto.randomUUID(), businessName: name, type,
+    issuedAt: now, activatesFrom: now, expiresAt: dur === null ? null : now + dur, maxDevices: devices, modules: ALL_MODULES };
+  const body = enc.encode(canonical(p));
+  const key = await crypto.subtle.importKey('pkcs8', b64u.dec(S.priv), { name: 'Ed25519' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('Ed25519', key, body));
+  const rec = { licenseId: p.licenseId, licenseKey: p.licenseKey, businessName: name, type, issuedAt: now, expiresAt: p.expiresAt, maxDevices: devices, token: `${b64u.enc(body)}.${b64u.enc(sig)}`, status: 'pending' };
+  S.history.unshift(rec); await persist(); msg('createMsg', '');
+  show('result', true); $('rKey').textContent = rec.licenseKey; $('rToken').value = rec.token;
+  $('rInfo').textContent = `${name} · ${label(rec)} · ${devices} phone${devices > 1 ? 's' : ''}`;
+  $('rStatus').innerHTML = '<div class="msg warn">Registering on the server…</div>';
+  try { await register(rec); $('rStatus').innerHTML = '<div class="msg ok">Ready: registered on the server. The customer can activate now.</div>'; }
+  catch (e) { $('rStatus').innerHTML = `<div class="msg err">Not registered yet: ${e.message.replace(/</g, '&lt;')}<br>The customer cannot activate until it is registered. Fix the problem, then press "Register" in the list below.</div>`; }
+  renderHistory(); $('biz').value = '';
+};
+$('btnCopy').onclick = async () => { $('rToken').select(); try { await navigator.clipboard.writeText($('rToken').value); } catch { document.execCommand('copy'); } $('btnCopy').textContent = 'Copied ✓'; setTimeout(() => ($('btnCopy').textContent = 'Copy token'), 1500); };
+const label = (r) => ({ lifetime: 'Lifetime', annual: 'Annual', six_months: '6 months', custom: 'Custom' }[r.type]);
+const fmt = (t) => (t ? new Date(t).toISOString().slice(0, 10) : 'never');
+function renderHistory() {
+  if (!S.history.length) { $('hist').innerHTML = '<p class="hint">No licenses yet.</p>'; return; }
+  $('hist').innerHTML = '<table><thead><tr><th>Business</th><th>Type</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody>' + S.history.map((r, i) =>
+    `<tr><td><b>${r.businessName.replace(/</g, '&lt;')}</b><br><span class="hint">${r.licenseKey}</span></td><td>${label(r)}<br><span class="hint">${r.maxDevices} phone${r.maxDevices > 1 ? 's' : ''}</span></td><td>${fmt(r.expiresAt)}</td>` +
+    `<td><span class="tag ${r.status === 'revoked' ? 'bad' : r.status === 'active' ? '' : 'wait'}">${r.status === 'active' ? 'Active' : r.status === 'revoked' ? 'Revoked' : 'Not registered'}</span></td>` +
+    `<td><button class="ghost small" data-a="copy" data-i="${i}">Copy token</button> ${r.status === 'pending' ? `<button class="small" data-a="reg" data-i="${i}">Register</button>` : ''}${r.status !== 'revoked' ? ` <button class="danger small" data-a="rev" data-i="${i}">Revoke</button>` : ''}</td></tr>`).join('') + '</tbody></table><div id="histMsg"></div>';
+}
+$('hist').onclick = async (e) => {
+  const b = e.target.closest('button'); if (!b) return; const r = S.history[+b.dataset.i];
+  try {
+    if (b.dataset.a === 'copy') { await navigator.clipboard.writeText(r.token); b.textContent = 'Copied ✓'; return; }
+    if (b.dataset.a === 'reg') { await register(r); msg('histMsg', 'Registered.', 'ok'); }
+    if (b.dataset.a === 'rev') {
+      if (!confirm(`Revoke the license of "${r.businessName}"? Their app stops working immediately. This cannot be undone.`)) return;
+      await api(`/v1/admin/licenses/${encodeURIComponent(r.licenseId)}/revoke`); r.status = 'revoked'; await persist(); msg('histMsg', 'Revoked.', 'ok');
+    }
+    const m = $('histMsg')?.innerHTML; renderHistory(); if (m) $('histMsg').innerHTML = m;
+  } catch (err) { msg('histMsg', err.message); }
+};
+start();
+</script>
+</body>
+</html>

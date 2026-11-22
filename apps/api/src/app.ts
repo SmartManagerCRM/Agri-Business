@@ -48,8 +48,8 @@ export function createApp({ db, env, now = Date.now }: Deps) {
     return { accessToken, refreshToken: refresh, expiresIn: ACCESS_MS, user: { id: user.id, username: user.username, role: user.role, businessId: user.business_id } };
   }
 
-  // Capacitor WebView origins (+ local dev). The API is token-authenticated, not cookie-based, so CORS is not an auth boundary.
-  app.use('*', cors({ origin: (o) => (/^(https?|capacitor):\/\/localhost(:\d+)?$/.test(o) ? o : null), allowHeaders: ['content-type', 'authorization', 'x-admin-key'], maxAge: 600 }));
+  // Capacitor WebView origins, local dev, and file:// pages (Origin "null", used by the offline license tool). The API is token-authenticated, not cookie-based, so CORS is not an auth boundary.
+  app.use('*', cors({ origin: (o) => (o === 'null' || /^(https?|capacitor):\/\/localhost(:\d+)?$/.test(o) ? o : null), allowHeaders: ['content-type', 'authorization', 'x-admin-key'], maxAge: 600 }));
 
   app.get('/health', (c) => c.json({ ok: true }));
 
