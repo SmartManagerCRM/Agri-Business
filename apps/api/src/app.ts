@@ -6,7 +6,7 @@ import { hashPassword, verifyPassword, signJwt, verifyJwt, sha256, randomToken, 
 import { can, type Role } from './permissions.js';
 import { OPS } from './ops.js';
 import { ENTITIES, createEntity, deleteEntity, listEntity, updateEntity } from './crud.js';
-import { translatePgError } from './errors.js';
+import { registerReads } from './reads.js';
 import { BusinessError, reconcile, type Actor } from './inventory.js';
 
 export interface Env { JWT_SECRET: string; LICENSE_PUBLIC_KEY?: string; ADMIN_API_KEY: string }
@@ -296,14 +296,12 @@ export function createApp({ db, env, now = Date.now }: Deps) {
     const a = c.get('auth') as Auth;
     return c.json(await db.query('SELECT * FROM products WHERE business_id=$1 AND NOT deleted ORDER BY name', [a.actor.businessId]));
   });
-  app.get('/v1/inventory', need('stock.read'), async (c) => {
-    const a = c.get('auth') as Auth;
-    return c.json(await db.query(`SELECT product_id, lot_id, grade, location_id, qty_g::float8 qty_g, cost_millimes::float8 cost_millimes FROM inventory_balances WHERE business_id=$1 AND qty_g>0 ORDER BY received_at`, [a.actor.businessId]));
-  });
   app.get('/v1/inventory/reconcile', need('stock.read'), async (c) => {
     const a = c.get('auth') as Auth; const bad = await reconcile(db, a.actor.businessId);
     return c.json({ ok: bad.length === 0, mismatches: bad });
   });
+
+  registerReads(app, { db, need, err });
 
   // ---- Sync: idempotent, server-validated, one transaction per operation ----
   const permOf = (h: { perm: string | ((p: any) => string) }, op: SyncOp) => { try { return typeof h.perm === 'function' ? h.perm(op.payload) : h.perm; } catch { return 'invalid'; } };
@@ -328,7 +326,7 @@ export function createApp({ db, env, now = Date.now }: Deps) {
               [a.actor.businessId, op.opId, a.actor.deviceId, op.seq, op.kind, JSON.stringify(r), now()]);
             return r;
           });
-          res = { opId: op.opId, status: 'confirmed', ...(out as object) } as OpResult;
+          res = { ...(out as object), opId: op.opId, status: 'confirmed' } as OpResult; // sync verdict always wins over op output fields
         } catch (e: any) {
           if (e?.code === '23505' && /sync_ops/.test(String(e.constraint ?? e.message))) res = { opId: op.opId, status: 'duplicate' }; // lost a race with a retry
           else if (e instanceof BusinessError) {
