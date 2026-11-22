@@ -20,6 +20,7 @@ export async function setup(opts: { envKey?: boolean } = {}) {
     const r = await app.request(path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, body: (await r.json()) as any };
   };
+  const raw = (path: string, token?: string) => app.request(path, { headers: token ? { authorization: `Bearer ${token}` } : {} });
   const mkLicense = async (o: Partial<LicensePayload> = {}, register = true) => {
     const id = crypto.randomUUID().slice(0, 8);
     const p: LicensePayload = { v: 1, licenseId: `LIC-${id}`, licenseKey: `SMAB-${id}`, businessId: `biz-${id}`, businessName: `Farm ${id}`,
@@ -34,7 +35,7 @@ export async function setup(opts: { envKey?: boolean } = {}) {
     const r = await call('POST', '/v1/activate', { licenseToken: token, username: 'Owner', password: 'correct-horse', installId: `dev-${p.licenseId}-1` });
     return { p, token, res: r, access: r.body.accessToken as string, refresh: r.body.refreshToken as string };
   };
-  return { pg, db, call, keys, clock, env, mkLicense, newBusiness };
+  return { pg, db, call, raw, keys, clock, env, mkLicense, newBusiness };
 }
 export const uuid = () => crypto.randomUUID();
 

@@ -7,6 +7,7 @@ import { can, type Role } from './permissions.js';
 import { OPS } from './ops.js';
 import { ENTITIES, createEntity, deleteEntity, listEntity, updateEntity } from './crud.js';
 import { registerReads } from './reads.js';
+import { registerAnalytics } from './analytics-routes.js';
 import { BusinessError, reconcile, type Actor } from './inventory.js';
 
 export interface Env { JWT_SECRET: string; LICENSE_PUBLIC_KEY?: string; ADMIN_API_KEY: string }
@@ -302,6 +303,7 @@ export function createApp({ db, env, now = Date.now }: Deps) {
   });
 
   registerReads(app, { db, need, err });
+  registerAnalytics(app, { db, need, err, now });
 
   // ---- Sync: idempotent, server-validated, one transaction per operation ----
   const permOf = (h: { perm: string | ((p: any) => string) }, op: SyncOp) => { try { return typeof h.perm === 'function' ? h.perm(op.payload) : h.perm; } catch { return 'invalid'; } };
