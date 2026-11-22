@@ -37,3 +37,13 @@ export async function setup(opts: { envKey?: boolean } = {}) {
   return { pg, db, call, keys, clock, env, mkLicense, newBusiness };
 }
 export const uuid = () => crypto.randomUUID();
+
+/** Create an employee of `role` in business `b` and return an authenticated session for them. */
+export async function employee(S: Awaited<ReturnType<typeof setup>>, b: { p: { businessId: string }; access: string }, role: string) {
+  const username = `${role}-${uuid().slice(0, 6)}`;
+  const e = await S.call('POST', '/v1/employees', { username, password: 'employee-pw-1', role }, b.access);
+  if (e.status !== 201) throw new Error('employee create failed ' + JSON.stringify(e.body));
+  const l = await S.call('POST', '/v1/login', { businessId: b.p.businessId, username, password: 'employee-pw-1', installId: `dev-${username}` });
+  if (l.status !== 200) throw new Error('employee login failed ' + JSON.stringify(l.body));
+  return l.body.accessToken as string;
+}

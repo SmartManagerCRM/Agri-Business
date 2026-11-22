@@ -1,8 +1,7 @@
 import type { Tx } from './db.js';
 
-export class BusinessError extends Error {
-  constructor(public code: string, message: string, public kind: 'rejected' | 'conflict' = 'rejected') { super(message); }
-}
+import { BusinessError } from './errors.js';
+export { BusinessError };
 const n = (v: unknown) => Number(v);
 export const bucketKey = (p: { productId: string; grade: string; lotId: string; locationId: string; crateId?: string | null }) =>
   [p.productId, p.grade, p.lotId, p.locationId, p.crateId ?? ''].join('|');

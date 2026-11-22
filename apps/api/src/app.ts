@@ -4,7 +4,10 @@ import { verifyLicense, type OpResult, type SyncOp } from '@smartmanager/core';
 import type { Db } from './db.js';
 import { hashPassword, verifyPassword, signJwt, verifyJwt, sha256, randomToken, timingSafeEqual, type Claims } from './crypto.js';
 import { can, type Role } from './permissions.js';
-import { BusinessError, createPurchase, receiveStock, withdrawStock, reconcile, type Actor } from './inventory.js';
+import { OPS } from './ops.js';
+import { ENTITIES, createEntity, deleteEntity, listEntity, updateEntity } from './crud.js';
+import { translatePgError } from './errors.js';
+import { BusinessError, reconcile, type Actor } from './inventory.js';
 
 export interface Env { JWT_SECRET: string; LICENSE_PUBLIC_KEY?: string; ADMIN_API_KEY: string }
 export interface Deps { db: Db; env: Env; now?: () => number }
@@ -111,6 +114,12 @@ export function createApp({ db, env, now = Date.now }: Deps) {
         await tx.query('INSERT INTO businesses (id,name,created_at) VALUES ($1,$2,$3)', [p.businessId, p.businessName, now()]);
         await tx.query(`INSERT INTO users (id,business_id,username,password_hash,full_name,role,created_at) VALUES ($1,$2,$3,$4,$5,'owner',$6)`,
           [userId, p.businessId, String(username).toLowerCase(), hash, fullName ?? '', now()]);
+        // sensible defaults so a new business can work immediately (all editable)
+        for (const [i, [name, sellable]] of ([['A', true], ['B', true], ['C', true], ['Rejected', false]] as [string, boolean][]).entries())
+          await tx.query('INSERT INTO grades (id,business_id,name,rank,sellable) VALUES ($1,$2,$3,$4,$5)', [crypto.randomUUID(), p.businessId, name, i, sellable]);
+        for (const kg of [1, 2, 5, 10, 15, 20])
+          await tx.query('INSERT INTO pack_formats (id,business_id,name,net_g) VALUES ($1,$2,$3,$4)', [crypto.randomUUID(), p.businessId, `${kg} kg`, kg * 1000]);
+        await tx.query('INSERT INTO crate_types (id,business_id,name,max_g,tare_g) VALUES ($1,$2,$3,$4,$5)', [crypto.randomUUID(), p.businessId, 'Standard 25 kg', 25000, 1800]);
       });
     } catch (e) {
       if (e instanceof BusinessError) return err(c, 409, 'already_activated', 'business already activated – sign in instead');
@@ -180,6 +189,56 @@ export function createApp({ db, env, now = Date.now }: Deps) {
     const a = c.get('auth') as Auth; if (!can(a.role, a.perms, perm)) return err(c, 403, 'forbidden', `missing permission ${perm}`); await next();
   };
 
+
+  // ---- helpers for business routes ----
+  const STATUS: Record<string, number> = { not_found: 404, duplicate: 409, forbidden: 403, insufficient_stock: 409, unknown_lot: 409, already_exists: 409 };
+  /** Run a handler in one transaction; business errors become clean 4xx JSON instead of 500s. */
+  async function tx<T>(c: Context, fn: (t: import('./db.js').Tx, a: Actor) => Promise<T>, okStatus = 200) {
+    const a = (c.get('auth') as Auth).actor;
+    try { return c.json(await db.transaction((t) => fn(t, a)) as any, okStatus as any); }
+    catch (e) { if (e instanceof BusinessError) return err(c, STATUS[e.code] ?? 400, e.code, e.message); throw e; }
+  }
+  const body = (c: Context) => c.req.json().catch(() => ({} as any));
+
+  // ---- Generic CRUD (REST). Offline clients use the same code via sync ops crud.create/update/delete. ----
+  for (const e of ENTITIES) {
+    app.get(`/v1/${e.key}`, need(e.read), async (c) => c.json(await listEntity(db, (c.get('auth') as Auth).actor, e)));
+    app.post(`/v1/${e.key}`, need(e.write), async (c) => { const b = await body(c); return tx(c, (t, a) => createEntity(t, a, e, b, now()), 201); });
+    app.patch(`/v1/${e.key}/:id`, need(e.write), async (c) => { const b = await body(c); return tx(c, (t, a) => updateEntity(t, a, e, String(c.req.param('id')), b)); });
+    app.delete(`/v1/${e.key}/:id`, need(e.write), async (c) => tx(c, (t, a) => deleteEntity(t, a, e, String(c.req.param('id')))));
+  }
+
+  // ---- Business settings & per-user preferences (dashboard shortcuts) ----
+  app.get('/v1/settings', need('settings.read'), async (c) => c.json((await db.query('SELECT id,name,default_language,base_currency,allocation_strategy,alert_days_before FROM businesses WHERE id=$1', [(c.get('auth') as Auth).actor.businessId]))[0]));
+  app.patch('/v1/settings', need('settings.write'), async (c) => {
+    const b = await body(c); const a = (c.get('auth') as Auth).actor; const sets: string[] = []; const vals: unknown[] = [a.businessId];
+    const add = (col: string, v: unknown) => { vals.push(v); sets.push(`${col}=$${vals.length}`); };
+    if (b.name !== undefined) { if (!String(b.name).trim()) return err(c, 400, 'invalid_value'); add('name', String(b.name).trim()); }
+    if (b.default_language !== undefined) { if (!['ar', 'fr', 'en'].includes(b.default_language)) return err(c, 400, 'invalid_value'); add('default_language', b.default_language); }
+    if (b.base_currency !== undefined) { if (!['TND', 'EUR', 'USD', 'SAR', 'GBP'].includes(b.base_currency)) return err(c, 400, 'invalid_value'); add('base_currency', b.base_currency); }
+    if (b.allocation_strategy !== undefined) { if (!['FIFO', 'FEFO'].includes(b.allocation_strategy)) return err(c, 400, 'invalid_value'); add('allocation_strategy', b.allocation_strategy); }
+    if (b.alert_days_before !== undefined) { const n = Number(b.alert_days_before); if (!Number.isInteger(n) || n < 0 || n > 365) return err(c, 400, 'invalid_value'); add('alert_days_before', n); }
+    if (!sets.length) return err(c, 400, 'nothing_to_update');
+    await db.query(`UPDATE businesses SET ${sets.join(',')} WHERE id=$1`, vals); await audit(a.businessId, a.userId, 'settings.updated', Object.keys(b));
+    return c.json({ ok: true });
+  });
+  app.get('/v1/me/prefs', async (c) => c.json((await db.query('SELECT prefs FROM users WHERE id=$1 AND business_id=$2', [(c.get('auth') as Auth).actor.userId, (c.get('auth') as Auth).actor.businessId]))[0]?.prefs ?? {}));
+  app.put('/v1/me/prefs', async (c) => {
+    const b = await body(c); const a = (c.get('auth') as Auth).actor;
+    const shortcuts = Array.isArray(b.shortcuts) ? b.shortcuts.filter((x: unknown) => typeof x === 'string').slice(0, 12) : [];
+    await db.query('UPDATE users SET prefs=$3 WHERE id=$1 AND business_id=$2', [a.userId, a.businessId, JSON.stringify({ shortcuts })]); return c.json({ ok: true });
+  });
+  app.get('/v1/employees', need('users.manage'), async (c) =>
+    c.json(await db.query('SELECT id,username,full_name,role,permissions,suspended,created_at::float8 created_at FROM users WHERE business_id=$1 ORDER BY created_at', [(c.get('auth') as Auth).actor.businessId])));
+  app.patch('/v1/employees/:id', need('users.manage'), async (c) => {
+    const b = await body(c); const a = (c.get('auth') as Auth).actor;
+    const roles = ['general_manager', 'warehouse_manager', 'warehouse_operator', 'procurement_officer', 'sales_manager', 'accountant'];
+    if (b.role !== undefined && !roles.includes(b.role)) return err(c, 400, 'invalid_role');
+    const perms = Array.isArray(b.permissions) ? b.permissions.filter((x: unknown) => typeof x === 'string' && /^[a-z]+\.(\*|[a-z]+)$/.test(x as string)) : undefined;
+    const r = await db.query(`UPDATE users SET role=COALESCE($3,role), permissions=COALESCE($4,permissions) WHERE id=$1 AND business_id=$2 AND role<>'owner' RETURNING id`, [c.req.param('id'), a.businessId, b.role ?? null, perms ?? null]);
+    if (!r.length) return err(c, 404, 'not_found'); await audit(a.businessId, a.userId, 'employee.updated', { id: c.req.param('id') }); return c.json({ ok: true });
+  });
+
   app.get('/v1/me', (c) => { const a = c.get('auth') as Auth; return c.json({ userId: a.actor.userId, businessId: a.actor.businessId, role: a.role }); });
 
   app.post('/v1/employees', need('users.manage'), async (c) => {
@@ -247,11 +306,7 @@ export function createApp({ db, env, now = Date.now }: Deps) {
   });
 
   // ---- Sync: idempotent, server-validated, one transaction per operation ----
-  const HANDLERS: Record<string, { perm: string; run: (tx: any, a: Actor, op: SyncOp) => Promise<any> }> = {
-    'purchase.create': { perm: 'purchase.write', run: (tx, a, op) => createPurchase(tx, a, op.payload) },
-    'stock.receive': { perm: 'stock.write', run: (tx, a, op) => receiveStock(tx, a, op.opId, op.payload) },
-    'stock.withdraw': { perm: 'stock.write', run: (tx, a, op) => withdrawStock(tx, a, op.opId, op.payload) },
-  };
+  const permOf = (h: { perm: string | ((p: any) => string) }, op: SyncOp) => { try { return typeof h.perm === 'function' ? h.perm(op.payload) : h.perm; } catch { return 'invalid'; } };
   app.post('/v1/sync/push', async (c) => {
     const a = c.get('auth') as Auth; const body = await c.req.json().catch(() => null);
     const ops: SyncOp[] = Array.isArray(body?.ops) ? body.ops : [];
@@ -261,14 +316,14 @@ export function createApp({ db, env, now = Date.now }: Deps) {
       if (typeof op.opId !== 'string' || !op.opId) { results.push({ opId: String(op.opId), status: 'rejected', code: 'invalid_op', message: 'opId required' }); continue; }
       const seen = (await db.query('SELECT 1 FROM sync_ops WHERE business_id=$1 AND op_id=$2', [a.actor.businessId, op.opId]))[0];
       if (seen) { results.push({ opId: op.opId, status: 'duplicate' }); continue; }
-      const h = HANDLERS[op.kind];
+      const h = OPS[op.kind];
       let res: OpResult;
       if (!h) res = { opId: op.opId, status: 'rejected', code: 'unknown_kind', message: op.kind };
-      else if (!can(a.role, a.perms, h.perm)) res = { opId: op.opId, status: 'rejected', code: 'forbidden', message: h.perm };
+      else if (!can(a.role, a.perms, permOf(h, op))) res = { opId: op.opId, status: 'rejected', code: 'forbidden', message: permOf(h, op) };
       else {
         try {
           const out = await db.transaction(async (tx) => {
-            const r = await h.run(tx, a.actor, op);
+            const r = await h.run(tx, a.actor, op.payload, op.opId, { now });
             await tx.query(`INSERT INTO sync_ops (business_id,op_id,device_id,seq,kind,status,result,received_at) VALUES ($1,$2,$3,$4,$5,'confirmed',$6,$7)`,
               [a.actor.businessId, op.opId, a.actor.deviceId, op.seq, op.kind, JSON.stringify(r), now()]);
             return r;
