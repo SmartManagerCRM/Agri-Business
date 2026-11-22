@@ -11,3 +11,4 @@ android/app/build
 *.aab
 final/
 *.zip
+apps/mobile/android/.kotlin/
