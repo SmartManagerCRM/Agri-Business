@@ -58,5 +58,9 @@ let token0;
   // secrets are not stored in clear text
   const raw = await page.evaluate(() => localStorage.getItem('smartmanager-license-tool-v1')); assert.ok(!raw.includes('dev-admin')); assert.ok(!/"priv"/.test(raw));
   await page.screenshot({ path: `${OUT}/t3-history.png`, fullPage: true });
+  // publish an app update from the tool; the public endpoint then announces it
+  await page.locator('#settings summary').click(); await page.fill('#appVer', 'abc'); await page.click('#btnPublishApp'); await page.getByText('Version must look like').waitFor();
+  await page.fill('#appVer', '1.2.0'); await page.fill('#appUrl', 'https://example.com/SmartManager-1.2.0.apk'); await page.fill('#appNotes', 'Crate printing'); await page.click('#btnPublishApp'); await page.getByText('Published version 1.2.0').waitFor();
+  assert.deepEqual(await fetch(API + '/v1/app/version').then((r) => r.json()), { version: '1.2.0', downloadUrl: 'https://example.com/SmartManager-1.2.0.apk', notes: 'Crate printing' });
   assert.deepEqual(errs, []); await br.close(); console.log('LICENSE TOOL E2E OK');
 })().catch((e) => { console.error('FAILED:', e.message); process.exit(1); });

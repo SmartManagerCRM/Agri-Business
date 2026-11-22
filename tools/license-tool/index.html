@@ -100,6 +100,12 @@
         <p><button class="ghost" id="btnSaveSettings">Save settings</button> <button class="ghost" id="btnBackup">Download key backup</button> <button class="danger" id="btnLock">Lock</button></p>
         <p class="hint">Backup: keep the downloaded file somewhere safe (USB stick). It is encrypted; you still need your passphrase to use it.</p>
         <hr style="border:0;border-top:1px solid #e1ece3;margin:16px 0">
+        <h3 style="margin:0 0 4px;font-size:15px">Publish an app update</h3>
+        <p class="hint">Tell every installed app that a newer APK exists. They show a "Download update" button under Settings.</p>
+        <div class="row"><div><label for="appVer">Version (e.g. 1.2.0)</label><input id="appVer" placeholder="1.2.0"></div><div><label for="appUrl">APK download link (https)</label><input id="appUrl" placeholder="https://…"></div></div>
+        <label for="appNotes">What's new (optional)</label><input id="appNotes">
+        <div id="appMsg"></div><p><button class="ghost" id="btnPublishApp">Publish update</button></p>
+        <hr style="border:0;border-top:1px solid #e1ece3;margin:16px 0">
         <p><button class="danger" id="btnReplaceKey">Replace the server's key with this one</button></p>
         <p class="hint">Use this only if the server says it already trusts a different key and you no longer have the original (for example you opened this tool from a new location). Licenses created with the old key can no longer be activated; businesses that are already activated keep working.</p>
       </details>
@@ -224,6 +230,13 @@ async function downloadBackup() {
   S.backedUp = true; await persist(); show('backupBanner', false); msg('setMsg', 'Backup downloaded (look in your Downloads folder). Keep it safe.', 'ok');
 }
 $('btnBackup').onclick = downloadBackup; $('btnBackup2').onclick = downloadBackup;
+$('btnPublishApp').onclick = async () => {
+  const version = $('appVer').value.trim(), downloadUrl = $('appUrl').value.trim();
+  if (!/^\d+\.\d+\.\d+$/.test(version)) return msg('appMsg', 'Version must look like 1.2.0');
+  if (!/^https:\/\/\S+$/.test(downloadUrl)) return msg('appMsg', 'The link must start with https://');
+  try { await api('/v1/admin/app-version', { version, downloadUrl, notes: $('appNotes').value.trim() }); msg('appMsg', `Published version ${version}. Installed apps will offer the update.`, 'ok'); }
+  catch (e) { msg('appMsg', e.message); }
+};
 $('btnReplaceKey').onclick = async () => {
   if (!confirm("Replace the server's license key with this tool's key?\n\nLicenses made with the previous key can no longer be activated. Businesses already activated keep working.")) return;
   try { await api('/v1/admin/license-key', { publicKey: S.pub, replace: true }); S.keyPublished = true; await persist(); msg('setMsg', "Done. The server now trusts this tool's key. Press “Register” on any license that was not registered.", 'ok'); }
