@@ -92,6 +92,22 @@ export function createApp({ db, env, now = Date.now }: Deps) {
     return c.json({ ok: true });
   });
 
+  // ---- App updates: the owner publishes the latest APK version/link; every app can ask (no login needed, nothing sensitive). ----
+  const semver = (v: string) => /^\d+\.\d+\.\d+$/.test(v);
+  app.get('/v1/app/version', async (c) => {
+    const rows = await db.query(`SELECT key, value FROM platform_settings WHERE key IN ('app_latest_version','app_download_url','app_notes')`);
+    const m = Object.fromEntries(rows.map((r: any) => [r.key, r.value]));
+    return c.json({ version: m.app_latest_version ?? null, downloadUrl: m.app_download_url ?? null, notes: m.app_notes ?? null });
+  });
+  app.post('/v1/admin/app-version', adminOnly, async (c) => {
+    const { version, downloadUrl, notes } = await c.req.json().catch(() => ({} as any));
+    if (!semver(String(version ?? ''))) return err(c, 400, 'invalid_version', 'version must look like 1.2.3');
+    if (!/^https:\/\/\S+$/.test(String(downloadUrl ?? ''))) return err(c, 400, 'invalid_url', 'downloadUrl must be an https link');
+    for (const [k, v] of [['app_latest_version', version], ['app_download_url', downloadUrl], ['app_notes', String(notes ?? '').slice(0, 500)]])
+      await db.query(`INSERT INTO platform_settings (key,value,set_at) VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, set_at=EXCLUDED.set_at`, [k, v, now()]);
+    await audit(null, null, 'app_version.published', { version }); return c.json({ ok: true });
+  });
+
   // ---- First activation: license + owner account ----
   app.post('/v1/activate', async (c) => {
     const b = await c.req.json().catch(() => ({}));
@@ -170,7 +186,7 @@ export function createApp({ db, env, now = Date.now }: Deps) {
   // ---- Authenticated area ----
   app.use('/v1/*', async (c, next) => {
     const p = c.req.path;
-    if (p === '/v1/login' || p === '/v1/activate' || p === '/v1/refresh' || p.startsWith('/v1/admin/')) return next();
+    if (p === '/v1/login' || p === '/v1/activate' || p === '/v1/refresh' || p === '/v1/app/version' || p.startsWith('/v1/admin/')) return next();
     const t = (c.req.header('authorization') ?? '').replace(/^Bearer /i, '');
     const claims = t ? await verifyJwt(t, env.JWT_SECRET, now()) : null;
     if (!claims) return err(c, 401, 'unauthorized');
@@ -282,21 +298,6 @@ export function createApp({ db, env, now = Date.now }: Deps) {
     return c.json({ ok: true });
   });
 
-  app.post('/v1/products', need('products.write'), async (c) => {
-    const a = c.get('auth') as Auth; const b = await c.req.json();
-    if (!b.name || !b.sku) return err(c, 400, 'invalid_product');
-    const id = b.id ?? crypto.randomUUID();
-    try {
-      await db.query(`INSERT INTO products (id,business_id,name,sku,category,variety,origin,storage_type,temp_min_c,temp_max_c,max_storage_days)
-                      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [id, a.actor.businessId, b.name, b.sku, b.category ?? null, b.variety ?? null, b.origin ?? null, b.storageType ?? 'refrigerated', b.tempMinC ?? null, b.tempMaxC ?? null, b.maxStorageDays ?? null]);
-    } catch (e: any) { return /unique|duplicate/i.test(e.message) ? err(c, 409, 'sku_taken') : err(c, 400, 'invalid_product', e.message); }
-    return c.json({ id }, 201);
-  });
-  app.get('/v1/products', need('products.read'), async (c) => {
-    const a = c.get('auth') as Auth;
-    return c.json(await db.query('SELECT * FROM products WHERE business_id=$1 AND NOT deleted ORDER BY name', [a.actor.businessId]));
-  });
   app.get('/v1/inventory/reconcile', need('stock.read'), async (c) => {
     const a = c.get('auth') as Auth; const bad = await reconcile(db, a.actor.businessId);
     return c.json({ ok: bad.length === 0, mismatches: bad });

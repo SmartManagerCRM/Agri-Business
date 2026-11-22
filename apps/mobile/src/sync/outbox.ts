@@ -8,6 +8,9 @@ export interface OutboxStore {
   update(opId: string, patch: Partial<OutboxRow>): Promise<void>;
   counts(): Promise<Record<SyncStatus, number>>;
   nextSeq(): Promise<number>;
+  get(opId: string): Promise<OutboxRow | undefined>;
+  list(status?: SyncStatus): Promise<OutboxRow[]>;
+  remove(opId: string): Promise<void>;
 }
 export class MemoryOutbox implements OutboxStore {
   rows = new Map<string, OutboxRow>(); private seq = 0;
@@ -18,6 +21,9 @@ export class MemoryOutbox implements OutboxStore {
   async update(id: string, p: Partial<OutboxRow>) { Object.assign(this.rows.get(id)!, p); }
   async counts() { const c = { local: 0, pending: 0, confirmed: 0, failed: 0 }; for (const r of this.rows.values()) c[r.status]++; return c; }
   async nextSeq() { return ++this.seq; }
+  async get(id: string) { const r = this.rows.get(id); return r ? structuredClone(r) : undefined; }
+  async list(status?: SyncStatus) { return [...this.rows.values()].filter((r) => !status || r.status === status).sort((a, b) => a.op.seq - b.op.seq).map((r) => structuredClone(r)); }
+  async remove(id: string) { this.rows.delete(id); }
 }
 
 /** Record a business operation on-device FIRST. It is only "pending" (not committed) until the server confirms it. */

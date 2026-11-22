@@ -53,3 +53,9 @@ export async function call<T = any>(path: string, init: RequestInit = {}): Promi
     throw e;
   }
 }
+
+/** Authenticated GET that returns the raw text (CSV exports). */
+export async function callText(path: string): Promise<string> {
+  const go = async () => { if (!session) throw new ApiError('unauthorized', 401); const r = await fetch(`${apiBase()}${path}`, { headers: { authorization: `Bearer ${session.accessToken}` } }); if (!r.ok) { const j = await r.json().catch(() => ({})); throw new ApiError(j?.error?.code ?? 'server_error', r.status); } return r.text(); };
+  try { return await go(); } catch (e) { if (e instanceof ApiError && e.status === 401 && (await restore())) return go(); throw e; }
+}

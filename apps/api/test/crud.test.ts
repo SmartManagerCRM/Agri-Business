@@ -94,3 +94,27 @@ describe('generic CRUD', () => {
     expect((await S.call('GET', '/v1/me/prefs', undefined, b.access)).body.shortcuts).toEqual(['sales', 'inventory']);
   });
 });
+
+describe('products and app updates', () => {
+  it('products are editable entities with validation, uniqueness per business and archive', async () => {
+    const b = await S.newBusiness(); const A = (m: string, p: string, body?: any) => S.call(m, p, body, b.access);
+    const r = await A('POST', '/v1/products', { name: 'Pomegranate', sku: 'POM-1', variety: 'Gabsi', storage_type: 'refrigerated', temp_min_c: 2, temp_max_c: 6, max_storage_days: 90 });
+    expect(r.status).toBe(201);
+    expect((await A('POST', '/v1/products', { name: 'Dup', sku: 'POM-1' })).status).toBe(409);
+    expect((await A('POST', '/v1/products', { name: 'Bad', sku: 'B', temp_min_c: 9, temp_max_c: 1 })).body.error.code).toBe('invalid_range');
+    expect((await A('POST', '/v1/products', { name: 'Bad', sku: 'B2', storage_type: 'lava' })).body.error.code).toBe('invalid_value');
+    expect((await A('PATCH', `/v1/products/${r.body.id}`, { max_storage_days: 60, notes: 'cold chain' })).status).toBe(200);
+    expect((await A('GET', '/v1/products')).body[0]).toMatchObject({ name: 'Pomegranate', max_storage_days: 60, variety: 'Gabsi', storage_type: 'refrigerated' });
+    expect((await A('DELETE', `/v1/products/${r.body.id}`)).status).toBe(200); expect((await A('GET', '/v1/products')).body).toEqual([]);
+    const other = await S.newBusiness(); expect((await S.call('POST', '/v1/products', { name: 'Pomegranate', sku: 'POM-1' }, other.access)).status).toBe(201);
+  });
+  it('owner publishes the latest app version; apps can check without logging in', async () => {
+    const admin2 = { 'x-admin-key': 'admin-key' };
+    expect((await S.call('GET', '/v1/app/version')).body).toEqual({ version: null, downloadUrl: null, notes: null });
+    expect((await S.call('POST', '/v1/admin/app-version', { version: '1.2.3', downloadUrl: 'https://example.com/a.apk' })).status).toBe(401);
+    expect((await S.call('POST', '/v1/admin/app-version', { version: 'v1', downloadUrl: 'https://example.com/a.apk' }, undefined, admin2)).body.error.code).toBe('invalid_version');
+    expect((await S.call('POST', '/v1/admin/app-version', { version: '1.2.3', downloadUrl: 'http://example.com/a.apk' }, undefined, admin2)).body.error.code).toBe('invalid_url');
+    expect((await S.call('POST', '/v1/admin/app-version', { version: '1.2.3', downloadUrl: 'https://example.com/a.apk', notes: 'Crate printing fixes' }, undefined, admin2)).status).toBe(200);
+    expect((await S.call('GET', '/v1/app/version')).body).toEqual({ version: '1.2.3', downloadUrl: 'https://example.com/a.apk', notes: 'Crate printing fixes' });
+  });
+});

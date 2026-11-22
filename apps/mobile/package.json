@@ -1,12 +1,45 @@
 {
-  "name": "@smartmanager/mobile", "version": "0.1.0", "private": true, "type": "module",
-  "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build", "test": "vitest run", "typecheck": "tsc --noEmit",
-    "cap:sync": "npm run build && cap sync android" },
-  "dependencies": {
-    "@aparajita/capacitor-secure-storage": "^8.0.1", "@capacitor-community/sqlite": "^8.1.1", "@capacitor/android": "^8.6.2",
-    "@capacitor/app": "^8.1.2", "@capacitor/core": "^8.6.2", "@fontsource-variable/inter": "^5.3.0", "@fontsource/noto-sans-arabic": "^5.3.0",
-    "@smartmanager/core": "*", "i18next": "^27.2.3", "lucide-react": "^1.77.0", "react": "^19.0.0", "react-dom": "^19.0.0", "react-i18next": "^18.0.3"
+  "name": "@smartmanager/mobile",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "cap:sync": "npm run build && cap sync android"
   },
-  "devDependencies": { "@capacitor/cli": "^8.6.2", "@tailwindcss/vite": "^4.3.5", "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-react": "^6.3.0", "tailwindcss": "^4.3.5", "typescript": "^5.8.0", "vite": "^8.3.0", "vitest": "^5.1.1", "@types/node": "^22.0.0" }
+  "dependencies": {
+    "@aparajita/capacitor-secure-storage": "^8.0.1",
+    "@capacitor-community/sqlite": "^8.1.1",
+    "@capacitor/android": "^8.6.2",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.2",
+    "@capacitor/filesystem": "^8.1.5",
+    "@capacitor/share": "^8.0.3",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource/noto-sans-arabic": "^5.3.0",
+    "@smartmanager/core": "*",
+    "i18next": "^27.2.3",
+    "jsbarcode": "^3.12.3",
+    "jsqr": "^1.4.0",
+    "lucide-react": "^1.77.0",
+    "qrcode-generator": "^2.0.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-i18next": "^18.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.8.0",
+    "vite": "^8.3.0",
+    "vitest": "^5.1.1"
+  }
 }

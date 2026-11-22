@@ -24,6 +24,9 @@ export async function openOutbox(): Promise<OutboxStore> {
       for (const r of (await db.query('SELECT status, COUNT(*) n FROM outbox GROUP BY status')).values ?? []) c[r.status as SyncStatus] = r.n;
       return c;
     },
+    async get(id) { const r = (await db.query('SELECT * FROM outbox WHERE op_id=?', [id])).values?.[0]; return r ? parse(r) : undefined; },
+    async list(status) { return ((await db.query(status ? 'SELECT * FROM outbox WHERE status=? ORDER BY seq' : 'SELECT * FROM outbox ORDER BY seq', status ? [status] : [])).values ?? []).map(parse); },
+    async remove(id) { await db.run('DELETE FROM outbox WHERE op_id=?', [id]); },
     async nextSeq() { return ((await db.query('SELECT COALESCE(MAX(seq),0)+1 AS n FROM outbox')).values?.[0]?.n as number) ?? 1; },
   };
 }
