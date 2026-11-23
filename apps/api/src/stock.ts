@@ -36,9 +36,10 @@ export async function addStock(tx: Tx, a: Actor, txId: string, type: string, s: 
 const CRATE_KIND: Record<string, string> = { DISPATCH: 'dispatch', LOSS: 'loss', DAMAGE: 'damage', PROCESS_IN: 'processing', PACK_IN: 'packaging', TRANSFER_OUT: 'transfer', ADJUSTMENT: 'adjustment' };
 
 /** Remove `qty` from one (already locked) bucket row. Keeps crate contents in sync automatically. */
-export async function takeFromBucket(tx: Tx, a: Actor, txId: string, type: string, row: any, qty: number, at: number, quiet = false): Promise<Taken> {
+export async function takeFromBucket(tx: Tx, a: Actor, txId: string, type: string, row: any, qty: number, at: number, quiet = false, exactCost?: number): Promise<Taken> {
   if (row.qty < qty) throw new BusinessError('insufficient_stock', `requested ${qty} g, available ${row.qty} g`, 'conflict');
-  const cost = qty === row.qty ? row.cost : Math.round((row.cost * qty) / row.qty); // exact drain leaves no cost residue
+  if (exactCost !== undefined && exactCost > row.cost) throw new BusinessError('stock_already_used', 'the stock has changed since this record was made', 'conflict');
+  const cost = exactCost !== undefined ? exactCost : qty === row.qty ? row.cost : Math.round((row.cost * qty) / row.qty); // exact drain leaves no cost residue
   await tx.query('UPDATE inventory_balances SET qty_g=qty_g-$3, cost_millimes=cost_millimes-$4 WHERE business_id=$1 AND bucket_key=$2', [a.businessId, row.bucket_key, qty, cost]);
   await ledgerRow(tx, a, txId, type, row.bucket_key, row.lot_id, -qty, -cost, at);
   if (row.crate_id) {
@@ -99,4 +100,34 @@ export async function mustProduct(tx: Tx, a: Actor, id: unknown) {
   const r = (await tx.query('SELECT id, max_storage_days FROM products WHERE business_id=$1 AND id=$2 AND NOT deleted', [a.businessId, id]))[0];
   if (!r) throw new BusinessError('invalid_reference', 'product not found in this business');
   return r as { id: string; max_storage_days: number | null };
+}
+
+/** Lock one stock position in the shape takeFromBucket expects. */
+export async function lockBucket(tx: Tx, a: Actor, key: string) {
+  return (await tx.query(`SELECT bucket_key, lot_id, product_id, grade, location_id, crate_id, pack_format, received_at::float8 received_at, deadline::float8 deadline, qty_g::float8 qty, cost_millimes::float8 cost FROM inventory_balances WHERE business_id=$1 AND bucket_key=$2 FOR UPDATE`, [a.businessId, key]))[0] ?? null;
+}
+/** Put exact quantity and cost back into the position it came from (used by voids). Crated stock goes back into its crate when that is still possible, otherwise loose at the same location. */
+export async function restoreToBucket(tx: Tx, a: Actor, txId: string, key: string, qty: number, cost: number, at: number) {
+  const row = await lockBucket(tx, a, key); if (!row) throw new BusinessError('not_found', 'the stock position no longer exists');
+  const spec: Spec = { productId: row.product_id, grade: row.grade, lotId: row.lot_id, locationId: row.location_id, crateId: row.crate_id, packFormat: row.pack_format };
+  const meta = { receivedAt: row.received_at, deadline: row.deadline };
+  if (row.crate_id) {
+    const c = (await tx.query(`SELECT id, status, product_id, lot_id, grade, net_g::float8 net_g, max_g::float8 max_g, location_id FROM crates WHERE business_id=$1 AND id=$2 AND NOT deleted FOR UPDATE`, [a.businessId, row.crate_id]))[0];
+    const fits = c && ['empty', 'occupied'].includes(c.status) && c.net_g + qty <= c.max_g && c.location_id === row.location_id && (c.net_g === 0 || (c.product_id === row.product_id && c.lot_id === row.lot_id && c.grade === row.grade));
+    if (fits) {
+      await addStock(tx, a, txId, 'REVERSAL', spec, meta, qty, cost, at);
+      await tx.query(`UPDATE crates SET status='occupied', product_id=$3, lot_id=$4, grade=$5, net_g=net_g+$6, loaded_at=COALESCE(loaded_at,$7) WHERE business_id=$1 AND id=$2`, [a.businessId, c.id, row.product_id, row.lot_id, row.grade, qty, at]);
+      await tx.query(`INSERT INTO crate_movements (business_id,crate_id,kind,to_location,product_id,lot_id,qty_g,note,at,user_id) VALUES ($1,$2,'load',$3,$4,$5,$6,'restored by void',$7,$8)`, [a.businessId, c.id, row.location_id, row.product_id, row.lot_id, qty, at, a.userId]);
+      return;
+    }
+    spec.crateId = null;
+  }
+  await addStock(tx, a, txId, 'REVERSAL', spec, meta, qty, cost, at);
+}
+export async function audit(tx: Tx, a: Actor, action: string, detail: object) {
+  await tx.query('INSERT INTO audit_logs (business_id,user_id,action,detail,at) VALUES ($1,$2,$3,$4,$5)', [a.businessId, a.userId, action, JSON.stringify(detail), Date.now()]);
+}
+/** Net quantity/cost per position created by the ledger rows of the given transactions. */
+export async function ledgerOf(tx: Tx, a: Actor, txIds: string[], likePrefix: string | null, type: string) {
+  return tx.query(`SELECT bucket_key, SUM(delta_qty_g)::float8 q, SUM(delta_cost_millimes)::float8 c FROM inventory_transactions WHERE business_id=$1 AND type=$2 AND (tx_id = ANY($3) OR ($4::text IS NOT NULL AND tx_id LIKE $4 || '%')) GROUP BY bucket_key ORDER BY bucket_key`, [a.businessId, type, txIds, likePrefix]);
 }

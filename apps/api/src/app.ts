@@ -208,7 +208,7 @@ export function createApp({ db, env, now = Date.now }: Deps) {
 
 
   // ---- helpers for business routes ----
-  const STATUS: Record<string, number> = { not_found: 404, duplicate: 409, forbidden: 403, insufficient_stock: 409, unknown_lot: 409, already_exists: 409 };
+  const STATUS: Record<string, number> = { not_found: 404, duplicate: 409, forbidden: 403, insufficient_stock: 409, unknown_lot: 409, already_exists: 409, in_use: 409, stock_already_used: 409, has_receptions: 409, has_invoice: 409 };
   /** Run a handler in one transaction; business errors become clean 4xx JSON instead of 500s. */
   async function tx<T>(c: Context, fn: (t: import('./db.js').Tx, a: Actor) => Promise<T>, okStatus = 200) {
     const a = (c.get('auth') as Auth).actor;
@@ -246,7 +246,14 @@ export function createApp({ db, env, now = Date.now }: Deps) {
     await db.query('UPDATE users SET prefs=$3 WHERE id=$1 AND business_id=$2', [a.userId, a.businessId, JSON.stringify({ shortcuts })]); return c.json({ ok: true });
   });
   app.get('/v1/employees', need('users.manage'), async (c) =>
-    c.json(await db.query('SELECT id,username,full_name,role,permissions,suspended,created_at::float8 created_at FROM users WHERE business_id=$1 ORDER BY created_at', [(c.get('auth') as Auth).actor.businessId])));
+    c.json(await db.query('SELECT id,username,full_name,role,permissions,suspended,created_at::float8 created_at FROM users WHERE business_id=$1 AND username NOT LIKE \'%~removed~%\' ORDER BY created_at', [(c.get('auth') as Auth).actor.businessId])));
+  app.delete('/v1/employees/:id', need('users.manage'), async (c) => {
+    const a = (c.get('auth') as Auth).actor; const id = String(c.req.param('id'));
+    const r = await db.query(`UPDATE users SET suspended=true, username=username||'~removed~'||substr(id,1,6), permissions='{}' WHERE id=$1 AND business_id=$2 AND role<>'owner' AND username NOT LIKE '%~removed~%' RETURNING id`, [id, a.businessId]);
+    if (!r.length) return err(c, 404, 'not_found');
+    await db.query('UPDATE refresh_tokens SET used=true WHERE user_id=$1', [id]); await db.query('UPDATE devices SET revoked=true WHERE business_id=$1 AND id IN (SELECT device_id FROM refresh_tokens WHERE user_id=$2)', [a.businessId, id]).catch(() => {});
+    await audit(a.businessId, a.userId, 'employee.removed', { id }); return c.json({ ok: true });
+  });
   app.patch('/v1/employees/:id', need('users.manage'), async (c) => {
     const b = await body(c); const a = (c.get('auth') as Auth).actor;
     const roles = ['general_manager', 'warehouse_manager', 'warehouse_operator', 'procurement_officer', 'sales_manager', 'accountant'];

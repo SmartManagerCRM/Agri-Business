@@ -35,29 +35,40 @@ function currencyOf(p: any) {
   return { currency, fx };
 }
 
+
+/** Validates an order payload (header + lines) and returns everything in base-currency millimes. Shared by create and edit. */
+export async function prepareOrder(tx: Tx, a: Actor, p: any) {
+  const { currency, fx } = currencyOf(p);
+  if (!(await tx.query('SELECT 1 FROM customers WHERE business_id=$1 AND id=$2 AND NOT deleted', [a.businessId, p.customerId])).length) throw new BusinessError('invalid_reference', 'customer not found in this business');
+  if (!Array.isArray(p.lines) || !p.lines.length) throw new BusinessError('missing_field', 'an order needs at least one line');
+  const kind = p.kind ?? 'wholesale', scope = p.scope ?? 'local';
+  if (!['wholesale', 'retail'].includes(kind) || !['local', 'export'].includes(scope)) throw new BusinessError('invalid_value', 'invalid kind or scope');
+  const discount = posInt(p.discountMillimes ?? 0, 'discountMillimes', true), transport = posInt(p.transportMillimes ?? 0, 'transportMillimes', true), other = posInt(p.otherMillimes ?? 0, 'otherMillimes', true);
+  const lines: any[] = []; let goods = 0;
+  for (const l of p.lines) {
+    if (!(await tx.query('SELECT 1 FROM products WHERE business_id=$1 AND id=$2 AND NOT deleted', [a.businessId, l.productId])).length) throw new BusinessError('invalid_reference', 'product not found in this business');
+    const qty = posInt(l.qtyG, 'qtyG'), price = posInt(l.unitPriceMillimes, 'unitPriceMillimes', true), pf = l.packFormat ?? 'bulk';
+    if (!PACK_RE.test(pf)) throw new BusinessError('invalid_value', 'packFormat must be "bulk" or like "5000g"');
+    const base = Math.round(price * fx); goods += Math.round((qty * base) / 1000);
+    lines.push({ id: l.id ?? crypto.randomUUID(), productId: l.productId, grade: l.grade ?? 'A', pf, qty, base, price });
+  }
+  if (discount > goods) throw new BusinessError('invalid_value', 'discount exceeds the order value');
+  return { currency, fx, kind, scope, discount, transport, other, lines, goods };
+}
+export async function insertLines(tx: Tx, a: Actor, orderId: string, lines: any[]) {
+  for (const l of lines) await tx.query(`INSERT INTO sales_lines (id,business_id,order_id,product_id,grade,pack_format,qty_g,unit_price_millimes,orig_unit_price_millimes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [l.id, a.businessId, orderId, l.productId, l.grade, l.pf, l.qty, l.base, l.price]);
+}
+
 export const SALES_OPS: Record<string, Op> = {
   /** Quotation or confirmed order. Stock is NOT reduced here — only on confirmed dispatch. */
   'sales.order': { perm: 'sales.write', run: async (tx, a, p, opId, c) => {
-    const { currency, fx } = currencyOf(p);
-    if (!(await tx.query('SELECT 1 FROM customers WHERE business_id=$1 AND id=$2 AND NOT deleted', [a.businessId, p.customerId])).length) throw new BusinessError('invalid_reference', 'customer not found in this business');
-    if (!Array.isArray(p.lines) || !p.lines.length) throw new BusinessError('missing_field', 'an order needs at least one line');
-    const kind = p.kind ?? 'wholesale', scope = p.scope ?? 'local', status = p.status ?? 'quote';
-    if (!['wholesale', 'retail'].includes(kind) || !['local', 'export'].includes(scope) || !['quote', 'confirmed'].includes(status)) throw new BusinessError('invalid_value', 'invalid kind, scope or status');
-    const discount = posInt(p.discountMillimes ?? 0, 'discountMillimes', true), transport = posInt(p.transportMillimes ?? 0, 'transportMillimes', true), other = posInt(p.otherMillimes ?? 0, 'otherMillimes', true);
-    const lines: any[] = []; let goods = 0;
-    for (const l of p.lines) {
-      if (!(await tx.query('SELECT 1 FROM products WHERE business_id=$1 AND id=$2 AND NOT deleted', [a.businessId, l.productId])).length) throw new BusinessError('invalid_reference', 'product not found in this business');
-      const qty = posInt(l.qtyG, 'qtyG'), price = posInt(l.unitPriceMillimes, 'unitPriceMillimes', true), pf = l.packFormat ?? 'bulk';
-      if (!PACK_RE.test(pf)) throw new BusinessError('invalid_value', 'packFormat must be "bulk" or like "5000g"');
-      const base = Math.round(price * fx); goods += Math.round((qty * base) / 1000);
-      lines.push({ id: l.id ?? crypto.randomUUID(), productId: l.productId, grade: l.grade ?? 'A', pf, qty, base, price });
-    }
-    if (discount > goods) throw new BusinessError('invalid_value', 'discount exceeds the order value');
+    const o = await prepareOrder(tx, a, p); const status = p.status ?? 'quote';
+    if (!['quote', 'confirmed'].includes(status)) throw new BusinessError('invalid_value', 'invalid status');
     const at = n(p.createdAt ?? c.now()); const id = p.id ?? opId; const seq = await nextSeq(tx, a.businessId, 'order', yearOf(at)); const orderNo = docNo('SO', yearOf(at), seq);
     await tx.query(`INSERT INTO sales_orders (id,business_id,order_no,customer_id,kind,scope,status,currency,fx_rate,discount_millimes,transport_millimes,other_millimes,notes,created_at,user_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-      [id, a.businessId, orderNo, p.customerId, kind, scope, status, currency, fx, discount, transport, other, p.notes ?? null, at, a.userId]);
-    for (const l of lines) await tx.query(`INSERT INTO sales_lines (id,business_id,order_id,product_id,grade,pack_format,qty_g,unit_price_millimes,orig_unit_price_millimes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [l.id, a.businessId, id, l.productId, l.grade, l.pf, l.qty, l.base, l.price]);
-    return { orderId: id, orderNo, orderStatus: status, totalMillimes: goods - discount + transport + other };
+      [id, a.businessId, orderNo, p.customerId, o.kind, o.scope, status, o.currency, o.fx, o.discount, o.transport, o.other, p.notes ?? null, at, a.userId]);
+    await insertLines(tx, a, id, o.lines);
+    return { orderId: id, orderNo, orderStatus: status, totalMillimes: o.goods - o.discount + o.transport + o.other };
   } },
   'sales.confirm': { perm: 'sales.write', run: async (tx, a, p) => {
     const o = await lockOrder(tx, a, p.orderId); if (o.status !== 'quote') throw new BusinessError('invalid_state', `order is ${o.status}`);

@@ -57,7 +57,7 @@ export const STOCK_OPS: Record<string, Op> = {
         await addStock(tx, a, opId, 'RECEPTION', { productId: lot.product_id, grade, lotId: lot.id, locationId: location }, { receivedAt: at, deadline: await lotDeadline(tx, a, lot.id, at) }, accepted, share, at);
       }
     }
-    const id = p.id ?? opId;
+    const id = opId;   // record id = ledger transaction id, so a later void can find exactly what this reception booked
     await tx.query(`INSERT INTO receptions (id,business_id,lot_id,received_g,measured_g,crates_count,avg_crate_g,accepted_g,rejected_g,damaged_g,grade,location_id,cost_allocated_millimes,inspected_at,notes,user_id)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
       [id, a.businessId, lot.id, received, p.measuredG ?? null, p.cratesCount ?? null, p.cratesCount ? Math.round(received / p.cratesCount) : null, accepted, rejected, damaged, grade, location, share, at, p.notes ?? null, a.userId]);
