@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Snowflake, Thermometer, Plus } from 'lucide-react';
+import { MapPin, Snowflake, Thermometer, Trash2, Warehouse as WhIcon } from 'lucide-react';
 import { useGet } from '../api/data';
 import { useLang, useOp, useOptions } from '../lib/hooks';
 import { fmtDate, fmtKg, fmtPct } from '../lib/format';
 import { kgToG, num } from '../lib/units';
-import { Badge, Button, Card, Empty, ErrorNote, Form, OutcomeBanner, Sheet, Spinner, Tabs, type FieldDef } from '../ui/kit';
+import { AddBar, Badge, Button, Card, DangerButton, Empty, ErrorNote, Form, ListItem, OutcomeBanner, Sheet, Spinner, Tabs, type FieldDef } from '../ui/kit';
 
 const COLOUR: Record<string, string> = { green: 'bg-fresh/70', amber: 'bg-gold', red: 'bg-danger', unknown: 'bg-black/10' };
 const Dot = ({ c }: { c: string }) => <i className={`inline-block size-3 rounded-full ${COLOUR[c] ?? COLOUR.unknown}`} aria-hidden />;
@@ -44,20 +44,38 @@ export function Warehouses() {
 }
 
 function Manage({ onChanged }: { onChanged: () => void }) {
-  const { t } = useTranslation(); const op = useOp(); const whs = useOptions('/v1/warehouses', (w) => w.name); const rooms = useOptions('/v1/cold-rooms', (r) => r.name); const [sheet, setSheet] = useState<'wh' | 'room' | 'loc' | null>(null);
-  const locs = useGet<any[]>('/v1/locations'); const prime = async (o: { state: string }) => { if (o.state === 'confirmed') { await Promise.all([whs.reload(), rooms.reload(), locs.reload()]); onChanged(); setSheet(null); } };
+  const { t } = useTranslation(); const op = useOp(); const whs = useOptions('/v1/warehouses', (w) => w.name); const rooms = useOptions('/v1/cold-rooms', (r) => r.name); const locs = useGet<any[]>('/v1/locations');
+  const [sheet, setSheet] = useState<null | { kind: 'wh' | 'room' | 'loc'; row?: any }>(null);
+  const prime = async (o: { state: string }) => { if (o.state === 'confirmed') { await Promise.all([whs.reload(), rooms.reload(), locs.reload()]); onChanged(); setSheet(null); } };
   const F = (name: string, label: string, extra: Partial<FieldDef> = {}): FieldDef => ({ name, label, ...extra });
+  const n = (x: string) => (x === '' ? undefined : num(x)); const nn = (x: string) => (x === '' ? null : num(x)); const str = (r: any, k: string) => (r?.[k] == null ? '' : String(r[k]));
+  const save = async (v: Record<string, string>) => {
+    const row = sheet!.row; const upd = !!row; const entity = sheet!.kind === 'wh' ? 'warehouses' : sheet!.kind === 'room' ? 'cold-rooms' : 'locations'; let data: Record<string, unknown>;
+    if (sheet!.kind === 'wh') data = { name: v.name, address: v.address || (upd ? null : undefined) };
+    else if (sheet!.kind === 'room') data = { warehouse_id: v.wh, name: v.name, capacity_g: v.cap ? Math.round(num(v.cap) * 1_000_000) : upd ? null : undefined, temp_min_c: upd ? nn(v.tmin) : n(v.tmin), temp_max_c: upd ? nn(v.tmax) : n(v.tmax), humidity_min: upd ? nn(v.hmin) : n(v.hmin), humidity_max: upd ? nn(v.hmax) : n(v.hmax) };
+    else { const wn = whs.rows.find((w) => w.id === v.wh)?.name ?? ''; const rn = rooms.rows.find((r) => r.id === v.room)?.name; const label = v.label || [wn, rn, v.zone, v.rack, v.shelf].filter(Boolean).join('/'); const e = (x: string) => x || (upd ? null : undefined);
+      data = { warehouse_id: v.wh, cold_room_id: v.room || (upd ? null : undefined), zone: e(v.zone), rack: e(v.rack), shelf: e(v.shelf), label, capacity_g: v.cap ? kgToG(v.cap) : upd ? null : undefined }; }
+    prime(upd ? await op.run('crud.update', { entity, id: row.id, data }) : await op.run('crud.create', { entity, data: { id: crypto.randomUUID(), ...data } }));
+  };
+  const del = async () => prime(await op.run('crud.delete', { entity: sheet!.kind === 'wh' ? 'warehouses' : sheet!.kind === 'room' ? 'cold-rooms' : 'locations', id: sheet!.row.id }));
+  const fields: Record<'wh' | 'room' | 'loc', FieldDef[]> = {
+    wh: [F('name', t('f.name'), { req: true }), F('address', t('f.address'))],
+    room: [F('wh', t('nav.warehouses'), { type: 'select', options: whs.options, req: true }), F('name', t('f.name'), { req: true }), F('cap', t('wh.capacityTons'), { type: 'number' }), F('tmin', t('wh.tmin'), { type: 'number', half: true }), F('tmax', t('wh.tmax'), { type: 'number', half: true }), F('hmin', t('wh.hmin'), { type: 'number', half: true }), F('hmax', t('wh.hmax'), { type: 'number', half: true })],
+    loc: [F('wh', t('nav.warehouses'), { type: 'select', options: whs.options, req: true }), F('room', t('nav.coldrooms'), { type: 'select', options: [{ value: '', label: '—' }, ...rooms.options] }), F('zone', t('wh.zone'), { half: true }), F('rack', t('wh.rack'), { half: true }), F('shelf', t('wh.shelf'), { half: true }), F('cap', t('wh.capacityKg'), { type: 'number', half: true }), F('label', t('wh.label'), { hint: t('wh.labelHint') })],
+  };
+  const initial = (): Record<string, string> => { const r = sheet?.row; if (!r) return {}; if (sheet!.kind === 'wh') return { name: r.name, address: str(r, 'address') };
+    if (sheet!.kind === 'room') return { wh: r.warehouse_id, name: r.name, cap: r.capacity_g ? String(r.capacity_g / 1_000_000) : '', tmin: str(r, 'temp_min_c'), tmax: str(r, 'temp_max_c'), hmin: str(r, 'humidity_min'), hmax: str(r, 'humidity_max') };
+    return { wh: r.warehouse_id, room: str(r, 'cold_room_id'), zone: str(r, 'zone'), rack: str(r, 'rack'), shelf: str(r, 'shelf'), cap: r.capacity_g ? String(r.capacity_g / 1000) : '', label: r.label }; };
+  const group = (title: string, kind: 'wh' | 'room' | 'loc', rows: any[], icon: typeof WhIcon, show: (r: any) => string) => (
+    <div className="space-y-2.5"><h3 className="text-[13px] font-bold uppercase tracking-wider text-forest/80">{title}</h3><AddBar onClick={() => { op.reset(); setSheet({ kind }); }}>{t(`wh.add_${kind}`)}</AddBar>
+      {rows.length ? <ul className="space-y-2.5">{rows.map((r) => <li key={r.id}><ListItem icon={icon} onClick={() => { op.reset(); setSheet({ kind, row: r }); }} title={show(r)} subtitle={kind === 'loc' && r.capacity_g ? `${fmtKg(r.capacity_g, 'en')} ${t('common.kg')}` : kind === 'wh' ? r.address : undefined} /></li>)}</ul> : <Empty icon={icon}>{t('common.none')}</Empty>}</div>);
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2">{(['wh', 'room', 'loc'] as const).map((k) => <Button key={k} variant="ghost" className="flex items-center justify-center gap-1" onClick={() => { op.reset(); setSheet(k); }}><Plus size={16} aria-hidden />{t(`wh.add_${k}`)}</Button>)}</div>
-      <Card className="space-y-1"><h3 className="text-sm font-semibold">{t('nav.warehouses')}</h3>{whs.rows.length ? whs.rows.map((w) => <div key={w.id} className="text-sm">{w.name}{w.address ? <span className="text-muted"> · {w.address}</span> : null}</div>) : <Empty>{t('common.none')}</Empty>}</Card>
-      <Card className="space-y-1"><h3 className="text-sm font-semibold">{t('wh.locations')}</h3>{(locs.data ?? []).length ? (locs.data ?? []).map((l) => <div key={l.id} className="flex justify-between text-sm"><span>{l.label}</span><span className="text-muted tabular-nums">{l.capacity_g ? `${fmtKg(l.capacity_g, 'en')} ${t('common.kg')}` : ''}</span></div>) : <Empty>{t('common.none')}</Empty>}</Card>
-      {sheet === 'wh' && <Sheet title={t('wh.add_wh')} onClose={() => setSheet(null)}><Form fields={[F('name', t('f.name'), { req: true }), F('address', t('f.address'))]} submit={t('common.save')} busy={op.busy} extra={<OutcomeBanner o={op.outcome} />} onSubmit={async (v) => prime(await op.run('crud.create', { entity: 'warehouses', data: { id: crypto.randomUUID(), name: v.name, address: v.address || undefined } }))} /></Sheet>}
-      {sheet === 'room' && <Sheet title={t('wh.add_room')} onClose={() => setSheet(null)}><Form fields={[F('wh', t('nav.warehouses'), { type: 'select', options: whs.options, req: true }), F('name', t('f.name'), { req: true }), F('cap', t('wh.capacityTons'), { type: 'number' }), F('tmin', t('wh.tmin'), { type: 'number', half: true }), F('tmax', t('wh.tmax'), { type: 'number', half: true }), F('hmin', t('wh.hmin'), { type: 'number', half: true }), F('hmax', t('wh.hmax'), { type: 'number', half: true })]}
-        submit={t('common.save')} busy={op.busy} extra={<OutcomeBanner o={op.outcome} />} onSubmit={async (v) => { const n = (x: string) => (x === '' ? undefined : num(x)); prime(await op.run('crud.create', { entity: 'cold-rooms', data: { id: crypto.randomUUID(), warehouse_id: v.wh, name: v.name, capacity_g: v.cap ? Math.round(num(v.cap) * 1_000_000) : undefined, temp_min_c: n(v.tmin), temp_max_c: n(v.tmax), humidity_min: n(v.hmin), humidity_max: n(v.hmax) } })); }} /></Sheet>}
-      {sheet === 'loc' && <Sheet title={t('wh.add_loc')} onClose={() => setSheet(null)}><Form fields={[F('wh', t('nav.warehouses'), { type: 'select', options: whs.options, req: true }), F('room', t('nav.coldrooms'), { type: 'select', options: [{ value: '', label: '—' }, ...rooms.options] }), F('zone', t('wh.zone'), { half: true }), F('rack', t('wh.rack'), { half: true }), F('shelf', t('wh.shelf'), { half: true }), F('cap', t('wh.capacityKg'), { type: 'number', half: true }), F('label', t('wh.label'), { hint: t('wh.labelHint') })]}
-        submit={t('common.save')} busy={op.busy} extra={<OutcomeBanner o={op.outcome} />} onSubmit={async (v) => { const wn = whs.rows.find((w) => w.id === v.wh)?.name ?? ''; const rn = rooms.rows.find((r) => r.id === v.room)?.name; const label = v.label || [wn, rn, v.zone, v.rack, v.shelf].filter(Boolean).join('/');
-          prime(await op.run('crud.create', { entity: 'locations', data: { id: crypto.randomUUID(), warehouse_id: v.wh, cold_room_id: v.room || undefined, zone: v.zone || undefined, rack: v.rack || undefined, shelf: v.shelf || undefined, label, capacity_g: v.cap ? kgToG(v.cap) : undefined } })); }} /></Sheet>}
+    <div className="space-y-5">
+      {group(t('nav.warehouses'), 'wh', whs.rows, WhIcon, (w) => w.name)}
+      {group(t('nav.coldrooms'), 'room', rooms.rows, Snowflake, (r) => r.name)}
+      {group(t('wh.locations'), 'loc', locs.data ?? [], MapPin, (l) => l.label)}
+      {sheet && <Sheet title={sheet.row ? t('common.edit') : t(`wh.add_${sheet.kind}`)} onClose={() => setSheet(null)}><Form key={`${sheet.kind}${sheet.row?.id ?? 'new'}`} fields={fields[sheet.kind]} initial={initial()} submit={t('common.save')} busy={op.busy} extra={<OutcomeBanner o={op.outcome} />} onSubmit={save} />
+        {sheet.row && <div className="mt-3"><DangerButton icon={Trash2} confirmText={t('common.confirmDelete')} onConfirm={del}>{t('common.remove')}</DangerButton></div>}</Sheet>}
     </div>
   );
 }

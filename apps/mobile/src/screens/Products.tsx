@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Search } from 'lucide-react';
+import { Apple, Trash2 } from 'lucide-react';
 import { useGet } from '../api/data';
 import { useOp } from '../lib/hooks';
 import { num } from '../lib/units';
-import { Badge, Button, Card, Empty, ErrorNote, Form, OutcomeBanner, Sheet, Spinner, type FieldDef } from '../ui/kit';
+import { AddBar, Badge, DangerButton, Empty, ErrorNote, Form, ListItem, OutcomeBanner, Search, Sheet, Spinner, type FieldDef } from '../ui/kit';
 
 const STORAGE = ['refrigerated', 'frozen', 'controlled_atmosphere', 'ambient'];
 /** Product catalogue. Storage conditions are configured per product — nothing is assumed to be freezable. */
@@ -23,15 +23,17 @@ export function Products() {
     if (o.state !== 'failed') { await list.reload(); if (o.state === 'confirmed') setSheet(null); }
   }
   const rows = (list.data ?? []).filter((p) => !q || `${p.name} ${p.sku} ${p.variety ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+  async function remove() { const o = await op.run('crud.delete', { entity: 'products', id: sheet!.row.id }); if (o.state === 'confirmed') { await list.reload(); setSheet(null); } }
   return (
     <div className="space-y-3">
-      <div className="relative"><Search size={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden /><input aria-label={t('common.search')} placeholder={t('common.search')} value={q} onChange={(e) => setQ(e.target.value)} className="min-h-12 w-full rounded-xl border border-fresh/40 bg-white ps-9 pe-4" /></div>
-      <Button onClick={() => { op.reset(); setSheet({}); }} className="flex w-full items-center justify-center gap-2"><Plus size={18} aria-hidden />{t('products.add')}</Button>
+      <Search label={t('common.search')} value={q} onChange={setQ} />
+      <AddBar onClick={() => { op.reset(); setSheet({}); }}>{t('products.add')}</AddBar>
       {list.error && !list.data && <ErrorNote>{t(`errors.${list.error}`, { defaultValue: t('errors.server_error') })}</ErrorNote>}
-      {list.loading && !list.data ? <Spinner /> : rows.length === 0 ? <Empty>{t('common.none')}</Empty> : <ul className="space-y-2">{rows.map((p) => <li key={p.id}><button className="w-full text-start" onClick={() => { op.reset(); setSheet({ row: p }); }}><Card className="flex items-center justify-between gap-2"><div className="min-w-0"><div className="truncate font-semibold">{p.name}{p.variety ? ` · ${p.variety}` : ''}</div><div className="truncate text-xs text-muted">{p.sku}{p.origin ? ` · ${p.origin}` : ''}{p.temp_min_c != null ? ` · ${p.temp_min_c}…${p.temp_max_c ?? '?'}°C` : ''}</div></div><Badge tone="ok">{t(`products.${p.storage_type}`)}</Badge></Card></button></li>)}</ul>}
+      {list.loading && !list.data ? <Spinner /> : rows.length === 0 ? <Empty icon={Apple}>{t('common.none')}</Empty> : <ul className="space-y-2.5">{rows.map((p) => <li key={p.id}><ListItem icon={Apple} onClick={() => { op.reset(); setSheet({ row: p }); }}
+        title={`${p.name}${p.variety ? ` · ${p.variety}` : ''}`} subtitle={`${p.sku}${p.origin ? ` · ${p.origin}` : ''}${p.temp_min_c != null ? ` · ${p.temp_min_c}…${p.temp_max_c ?? '?'}°C` : ''}`} badges={<Badge tone="ok">{t(`products.${p.storage_type}`)}</Badge>} /></li>)}</ul>}
       {sheet && <Sheet title={sheet.row ? sheet.row.name : t('products.add')} onClose={() => setSheet(null)}>
         <Form fields={fields} initial={sheet.row ? Object.fromEntries(Object.entries(sheet.row).map(([k, v]) => [k, v == null ? '' : String(v)])) : { storage_type: 'refrigerated', unit: 'kg' }} submit={t('common.save')} onSubmit={save} busy={op.busy} extra={<OutcomeBanner o={op.outcome} />} />
-        {sheet.row && <Button variant="danger" className="mt-3 w-full" onClick={async () => { if (!confirm(t('common.confirmArchive'))) return; const o = await op.run('crud.delete', { entity: 'products', id: sheet.row.id }); if (o.state === 'confirmed') { await list.reload(); setSheet(null); } }}>{t('common.archive')}</Button>}
+        {sheet.row && <div className="mt-3"><DangerButton icon={Trash2} confirmText={t('common.confirmDelete')} onConfirm={remove}>{t('common.remove')}</DangerButton></div>}
       </Sheet>}
     </div>
   );

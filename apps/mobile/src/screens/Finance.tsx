@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus } from 'lucide-react';
+import { ArrowLeftRight, Receipt, Trash2 } from 'lucide-react';
 import { useGet } from '../api/data';
 import { useLang, useOp, useNav } from '../lib/hooks';
 import { fmtDate, fmtKg, fmtMoney } from '../lib/format';
-import { DAY, dateToMs, moneyToM, num, today } from '../lib/units';
-import { Badge, Button, Card, Empty, Form, OutcomeBanner, Select, Sheet, Spinner, Tabs } from '../ui/kit';
+import { DAY, dateToMs, moneyToM, msToDate, num, today } from '../lib/units';
+import { AddBar, Badge, Card, DangerButton, Empty, Form, ListItem, OutcomeBanner, Select, Sheet, Spinner, Tabs, type FieldDef } from '../ui/kit';
 import { Row } from './Purchases';
 
 const CURS = ['TND', 'EUR', 'USD', 'SAR', 'GBP'].map((c) => ({ value: c, label: c }));
@@ -18,7 +18,7 @@ export function Finance() {
 }
 const PERIOD = (p: string) => { const now = Date.now(), d = new Date(); return { from: p === 'month' ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) : p === 'quarter' ? now - 90 * DAY : p === 'year' ? now - 365 * DAY : 0, to: now }; };
 function Summary() {
-  const { t } = useTranslation(); const lang = useLang(); const [p, setP] = useState('year'); const r = PERIOD(p); const s = useGet<any>(`/v1/finance/summary?from=${r.from}&to=${r.to}`, [p]); const M = (n: number) => fmtMoney(n, lang);
+  const { t } = useTranslation(); const lang = useLang(); const [p, setP] = useState('year'); const r = useMemo(() => PERIOD(p), [p]); const s = useGet<any>(`/v1/finance/summary?from=${r.from}&to=${r.to}`, [p]); const M = (n: number) => fmtMoney(n, lang);
   if (!s.data) return <Spinner />; const x = s.data;
   return (
     <div className="space-y-3"><Select label={t('dashboard.period')} value={p} onChange={(e) => setP(e.target.value)} options={['month', 'quarter', 'year', 'all'].map((k) => ({ value: k, label: t(`dashboard.p_${k}`) }))} />
@@ -41,12 +41,21 @@ function Owed() {
   );
 }
 function Expenses() {
-  const { t } = useTranslation(); const lang = useLang(); const op = useOp(); const list = useGet<any[]>('/v1/expenses'); const base = useGet<any>('/v1/settings').data?.base_currency ?? 'TND'; const [add, setAdd] = useState(false);
+  const { t } = useTranslation(); const lang = useLang(); const op = useOp(); const list = useGet<any[]>('/v1/expenses'); const base = useGet<any>('/v1/settings').data?.base_currency ?? 'TND'; const [sheet, setSheet] = useState<null | { row?: any }>(null);
+  const fields: FieldDef[] = [{ name: 'category', label: t('fin.category'), type: 'select', options: CATS.map((c) => ({ value: c, label: t(`exp.${c}`) })) }, { name: 'amount', label: t('f.amount'), type: 'number', req: true, half: true }, { name: 'currency', label: t('f.currency'), type: 'select', options: CURS, half: true }, { name: 'fx', label: t('f.fxRate', { base }), type: 'number', show: (v) => v.currency !== base }, { name: 'date', label: t('f.date'), type: 'date' }, { name: 'description', label: t('f.notes') }];
+  async function save(v: Record<string, string>) {
+    const data = { category: v.category, orig_amount_millimes: moneyToM(v.amount), currency: v.currency, fx_rate: v.currency === base ? 1 : num(v.fx), incurred_at: dateToMs(v.date), description: v.description || (sheet?.row ? null : undefined) };
+    const o = sheet?.row ? await op.run('crud.update', { entity: 'expenses', id: sheet.row.id, data }) : await op.run('crud.create', { entity: 'expenses', data: { id: crypto.randomUUID(), ...data } });
+    if (o.state === 'confirmed') { await list.reload(); setSheet(null); }
+  }
+  async function del() { const o = await op.run('crud.delete', { entity: 'expenses', id: sheet!.row.id }); if (o.state === 'confirmed') { await list.reload(); setSheet(null); } }
+  const e0 = sheet?.row;
   return (
-    <div className="space-y-3"><Button className="flex w-full items-center justify-center gap-2" onClick={() => { op.reset(); setAdd(true); }}><Plus size={18} aria-hidden />{t('fin.addExpense')}</Button>
-      {list.loading && !list.data ? <Spinner /> : (list.data ?? []).length === 0 ? <Empty>{t('common.none')}</Empty> : <ul className="space-y-2">{(list.data ?? []).map((e) => <li key={e.id}><Card className="flex items-center justify-between gap-2"><div className="min-w-0"><div className="font-medium">{t(`exp.${e.category}`)}</div><div className="truncate text-xs text-muted">{fmtDate(Number(e.incurred_at), lang)}{e.description ? ` · ${e.description}` : ''}</div></div><div className="text-end"><div className="font-semibold tabular-nums">{fmtMoney(Number(e.amount_millimes), lang)}</div>{e.currency !== base && <div className="text-xs text-muted">{fmtMoney(Number(e.orig_amount_millimes), lang, e.currency)}</div>}</div></Card></li>)}</ul>}
-      {add && <Sheet title={t('fin.addExpense')} onClose={() => setAdd(false)}><Form fields={[{ name: 'category', label: t('fin.category'), type: 'select', options: CATS.map((c) => ({ value: c, label: t(`exp.${c}`) })) }, { name: 'amount', label: t('f.amount'), type: 'number', req: true, half: true }, { name: 'currency', label: t('f.currency'), type: 'select', options: CURS, half: true }, { name: 'fx', label: t('f.fxRate', { base }), type: 'number', show: (v) => v.currency !== base }, { name: 'date', label: t('f.date'), type: 'date' }, { name: 'description', label: t('f.notes') }]}
-        initial={{ currency: base, date: today() }} submit={t('common.save')} busy={op.busy} extra={<OutcomeBanner o={op.outcome} />} onSubmit={async (v) => { const o = await op.run('crud.create', { entity: 'expenses', data: { id: crypto.randomUUID(), category: v.category, orig_amount_millimes: moneyToM(v.amount), currency: v.currency, fx_rate: v.currency === base ? 1 : num(v.fx), incurred_at: dateToMs(v.date), description: v.description || undefined } }); if (o.state === 'confirmed') { await list.reload(); setAdd(false); } }} /></Sheet>}
+    <div className="space-y-3"><AddBar onClick={() => { op.reset(); setSheet({}); }}>{t('fin.addExpense')}</AddBar>
+      {list.loading && !list.data ? <Spinner /> : (list.data ?? []).length === 0 ? <Empty icon={Receipt}>{t('common.none')}</Empty> : <ul className="space-y-2.5">{(list.data ?? []).map((e) => <li key={e.id}><ListItem icon={Receipt} tone="gold" onClick={() => { op.reset(); setSheet({ row: e }); }} title={t(`exp.${e.category}`)} subtitle={`${fmtDate(Number(e.incurred_at), lang)}${e.description ? ` · ${e.description}` : ''}`}
+        trailing={<div><div>{fmtMoney(Number(e.amount_millimes), lang)}</div>{e.currency !== base && <div className="text-xs font-normal text-muted">{fmtMoney(Number(e.orig_amount_millimes), lang, e.currency)}</div>}</div>} /></li>)}</ul>}
+      {sheet && <Sheet title={e0 ? t('common.edit') : t('fin.addExpense')} onClose={() => setSheet(null)}><Form fields={fields} initial={e0 ? { category: e0.category, amount: String(Number(e0.orig_amount_millimes) / 1000), currency: e0.currency, fx: String(e0.fx_rate ?? 1), date: msToDate(Number(e0.incurred_at)), description: e0.description ?? '' } : { currency: base, date: today() }} submit={t('common.save')} busy={op.busy} extra={<OutcomeBanner o={op.outcome} />} onSubmit={save} />
+        {e0 && <div className="mt-3"><DangerButton icon={Trash2} confirmText={t('common.confirmDelete')} onConfirm={del}>{t('common.remove')}</DangerButton></div>}</Sheet>}
     </div>
   );
 }
@@ -62,12 +71,20 @@ function Profit() {
   );
 }
 function Rates() {
-  const { t } = useTranslation(); const lang = useLang(); const op = useOp(); const list = useGet<any[]>('/v1/exchange-rates'); const base = useGet<any>('/v1/settings').data?.base_currency ?? 'TND'; const [add, setAdd] = useState(false);
+  const { t } = useTranslation(); const lang = useLang(); const op = useOp(); const list = useGet<any[]>('/v1/exchange-rates'); const base = useGet<any>('/v1/settings').data?.base_currency ?? 'TND'; const [sheet, setSheet] = useState<null | { row?: any }>(null);
+  async function save(v: Record<string, string>) {
+    const data = { currency: v.currency, rate: num(v.rate), effective_date: dateToMs(v.date) };
+    const o = sheet?.row ? await op.run('crud.update', { entity: 'exchange-rates', id: sheet.row.id, data }) : await op.run('crud.create', { entity: 'exchange-rates', data: { id: crypto.randomUUID(), ...data } });
+    if (o.state === 'confirmed') { await list.reload(); setSheet(null); }
+  }
+  async function del() { const o = await op.run('crud.delete', { entity: 'exchange-rates', id: sheet!.row.id }); if (o.state === 'confirmed') { await list.reload(); setSheet(null); } }
+  const r0 = sheet?.row;
   return (
-    <div className="space-y-3"><p className="text-xs text-muted">{t('fin.ratesHint', { base })}</p><Button className="flex w-full items-center justify-center gap-2" onClick={() => { op.reset(); setAdd(true); }}><Plus size={18} aria-hidden />{t('fin.addRate')}</Button>
-      {(list.data ?? []).length === 0 ? <Empty>{t('common.none')}</Empty> : (list.data ?? []).map((r) => <Card key={r.id} className="flex items-center justify-between"><span className="font-medium">1 {r.currency} = {Number(r.rate)} {base}</span><span className="text-xs text-muted">{fmtDate(Number(r.effective_date), lang)}</span></Card>)}
-      {add && <Sheet title={t('fin.addRate')} onClose={() => setAdd(false)}><Form fields={[{ name: 'currency', label: t('f.currency'), type: 'select', options: CURS.filter((c) => c.value !== base) }, { name: 'rate', label: t('fin.rateValue', { base }), type: 'number', req: true }, { name: 'date', label: t('f.date'), type: 'date' }]} initial={{ date: today() }} submit={t('common.save')} busy={op.busy} extra={<OutcomeBanner o={op.outcome} />}
-        onSubmit={async (v) => { const o = await op.run('crud.create', { entity: 'exchange-rates', data: { id: crypto.randomUUID(), currency: v.currency, rate: num(v.rate), effective_date: dateToMs(v.date) } }); if (o.state === 'confirmed') { await list.reload(); setAdd(false); } }} /></Sheet>}
+    <div className="space-y-3"><p className="text-xs text-muted">{t('fin.ratesHint', { base })}</p><AddBar onClick={() => { op.reset(); setSheet({}); }}>{t('fin.addRate')}</AddBar>
+      {(list.data ?? []).length === 0 ? <Empty icon={ArrowLeftRight}>{t('common.none')}</Empty> : <ul className="space-y-2.5">{(list.data ?? []).map((r) => <li key={r.id}><ListItem icon={ArrowLeftRight} tone="sky" onClick={() => { op.reset(); setSheet({ row: r }); }} title={`1 ${r.currency} = ${Number(r.rate)} ${base}`} subtitle={fmtDate(Number(r.effective_date), lang)} /></li>)}</ul>}
+      {sheet && <Sheet title={r0 ? t('common.edit') : t('fin.addRate')} onClose={() => setSheet(null)}><Form fields={[{ name: 'currency', label: t('f.currency'), type: 'select', options: CURS.filter((c) => c.value !== base) }, { name: 'rate', label: t('fin.rateValue', { base }), type: 'number', req: true }, { name: 'date', label: t('f.date'), type: 'date' }]}
+        initial={r0 ? { currency: r0.currency, rate: String(Number(r0.rate)), date: msToDate(Number(r0.effective_date)) } : { date: today() }} submit={t('common.save')} busy={op.busy} extra={<OutcomeBanner o={op.outcome} />} onSubmit={save} />
+        {r0 && <div className="mt-3"><DangerButton icon={Trash2} confirmText={t('common.confirmDelete')} onConfirm={del}>{t('common.remove')}</DangerButton></div>}</Sheet>}
     </div>
   );
 }

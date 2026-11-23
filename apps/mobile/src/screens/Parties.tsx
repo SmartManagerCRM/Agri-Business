@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Phone, FileText } from 'lucide-react';
+import { FileText, Phone, Trash2, Truck, Users } from 'lucide-react';
 import { call } from '../api/client';
 import { useGet } from '../api/data';
 import { useOp, useLang } from '../lib/hooks';
 import { fmtDate, fmtMoney } from '../lib/format';
 import { num } from '../lib/units';
-import { Badge, Button, Card, Empty, ErrorNote, Form, OutcomeBanner, Sheet, Spinner, Field, type FieldDef } from '../ui/kit';
+import { AddBar, Badge, Button, Card, DangerButton, Empty, ErrorNote, Form, ListItem, OutcomeBanner, Search, Sheet, Spinner, type FieldDef } from '../ui/kit';
 
 /** Suppliers and customers share one screen: same fields, different endpoint and statement. */
 export function Parties({ kind }: { kind: 'suppliers' | 'customers' }) {
@@ -27,22 +27,25 @@ export function Parties({ kind }: { kind: 'suppliers' | 'customers' }) {
   }
   async function openStatement(id: string) { setStmt(await call(`/v1/${kind}/${id}/statement`)); }
   const rows = (list.data ?? []).filter((r) => !q || [r.name, r.company, r.phone].some((x) => String(x ?? '').toLowerCase().includes(q.toLowerCase())));
+  async function remove() {
+    const o = await op.run('crud.delete', { entity: kind, id: sheet!.row.id });
+    if (o.state === 'confirmed') { await list.reload(); setSheet(null); }
+  }
   return (
     <div className="space-y-3">
-      <div className="flex gap-2"><div className="flex-1"><Field label={t('common.search')} value={q} onChange={(e) => setQ(e.target.value)} /></div></div>
-      <Button onClick={() => { op.reset(); setSheet({}); }} className="flex w-full items-center justify-center gap-2"><Plus size={18} aria-hidden />{t(kind === 'suppliers' ? 'f.addSupplier' : 'f.addCustomer')}</Button>
+      <Search label={t('common.search')} value={q} onChange={setQ} />
+      <AddBar onClick={() => { op.reset(); setSheet({}); }}>{t(kind === 'suppliers' ? 'f.addSupplier' : 'f.addCustomer')}</AddBar>
       {list.error && !list.data && <ErrorNote>{t(`errors.${list.error}`, { defaultValue: t('errors.server_error') })}</ErrorNote>}
-      {list.loading && !list.data ? <Spinner /> : rows.length === 0 ? <Empty>{t('common.none')}</Empty> : (
-        <ul className="space-y-2">{rows.map((r) => (
-          <li key={r.id}><Card className="space-y-2">
-            <button className="w-full text-start" onClick={() => { op.reset(); setSheet({ row: r }); }}>
-              <div className="font-semibold">{r.name}{r.company ? ` · ${r.company}` : ''}</div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted">{r.phone && <span className="flex items-center gap-1"><Phone size={12} aria-hidden />{r.phone}</span>}{r.country && <span>{r.country}</span>}{r.payment_terms_days > 0 && <Badge>{t('f.termsShort', { n: r.payment_terms_days })}</Badge>}</div>
-            </button>
-            <button onClick={() => openStatement(r.id)} className="flex min-h-10 items-center gap-1.5 text-sm font-semibold text-leaf"><FileText size={16} aria-hidden />{t('f.statement')}</button>
-          </Card></li>))}</ul>)}
+      {list.loading && !list.data ? <Spinner /> : rows.length === 0 ? <Empty icon={kind === 'suppliers' ? Truck : Users}>{t('common.none')}</Empty> : (
+        <ul className="space-y-2.5">{rows.map((r) => (
+          <li key={r.id}><ListItem icon={kind === 'suppliers' ? Truck : Users} tone={kind === 'suppliers' ? 'green' : 'sky'} onClick={() => { op.reset(); setSheet({ row: r }); }}
+            title={`${r.name}${r.company ? ` · ${r.company}` : ''}`}
+            subtitle={<span className="flex flex-wrap items-center gap-x-3">{r.phone && <span className="flex items-center gap-1"><Phone size={12} aria-hidden />{r.phone}</span>}{r.country && <span>{r.country}</span>}</span>}
+            badges={r.payment_terms_days > 0 ? <Badge>{t('f.termsShort', { n: r.payment_terms_days })}</Badge> : undefined} /></li>))}</ul>)}
       {sheet && <Sheet title={sheet.row ? sheet.row.name : t(kind === 'suppliers' ? 'f.addSupplier' : 'f.addCustomer')} onClose={() => setSheet(null)}>
+        {sheet.row && <Button variant="ghost" className="mb-3 flex w-full items-center justify-center gap-2" onClick={() => { const id = sheet.row.id; setSheet(null); void openStatement(id); }}><FileText size={18} aria-hidden />{t('f.statement')}</Button>}
         <Form fields={fields} initial={sheet.row ? Object.fromEntries(Object.entries(sheet.row).map(([k, v]) => [k, v == null ? '' : String(v)])) : {}} submit={t('common.save')} onSubmit={save} busy={op.busy} extra={<OutcomeBanner o={op.outcome} />} />
+        {sheet.row && <div className="mt-3"><DangerButton icon={Trash2} confirmText={t('common.confirmDelete')} onConfirm={remove}>{t('common.remove')}</DangerButton></div>}
       </Sheet>}
       {stmt && <Sheet title={stmt.supplier?.name ?? stmt.customer?.name} onClose={() => setStmt(null)}>
         <div className="space-y-3">

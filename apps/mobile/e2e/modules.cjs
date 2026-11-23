@@ -6,7 +6,7 @@ const j = async (p, method = 'GET', body, tok) => { const r = await fetch(API + 
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US', acceptDownloads: true }); const page = await ctx.newPage(); const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push('console: ' + m.text()));
   page.on('dialog', (d) => d.accept());      // confirm() prompts (print labels etc.) are accepted; native print is a no-op in the browser fallback
-  const L = (n, o = {}) => page.getByLabel(n, { exact: true, ...o });
+  globalThis.__page = page; const L = (n, o = {}) => page.getByLabel(n, { exact: true, ...o });
   const step = (s) => console.log('  ✓', s);
   await page.goto(WEB); await page.getByRole('button', { name: 'Activate a new license' }).click();
   await page.getByLabel('Activation token').fill(TOKEN); await page.getByLabel('Username').fill('owner'); await page.getByLabel('Password').fill('correct-horse'); await page.getByRole('button', { name: 'Activate and create business' }).click();
@@ -61,6 +61,21 @@ const j = async (p, method = 'GET', body, tok) => { const r = await fetch(API + 
   await go('Business Assistant'); await page.getByRole('button', { name: 'How many tons of oranges do I have?' }).click(); await page.getByText(/You have .* of Orange/).waitFor(); step('assistant answered from live data');
   await go('Employees'); await page.getByRole('button', { name: 'Add employee' }).click(); await page.getByLabel('Username').fill('sami'); await page.getByLabel('Password').fill('warehouse-pw1'); await dlg.getByRole('button', { name: 'Save' }).click(); await page.getByText('sami').first().waitFor(); step('employee added');
   await go('Settings'); await page.getByText('Synchronization').first().waitFor(); step('settings + sync panel');
+  // ---- edit / delete everywhere ----
+  const dlg2 = () => page.getByRole('dialog').last();
+  await go('Suppliers'); await page.getByText('Ben Ali Farms').first().click(); await dlg2().getByLabel('Phone', { exact: true }).fill('71 555 000'); await dlg2().getByRole('button', { name: 'Save' }).click();
+  await page.getByText('71 555 000').first().waitFor({ timeout: 8000 }); step('supplier edited');
+  await page.getByRole('button', { name: 'Add supplier' }).click(); await dlg2().getByLabel('Name', { exact: true }).fill('Temp Supplier'); await dlg2().getByRole('button', { name: 'Save' }).click(); await page.getByText('Temp Supplier').first().waitFor();
+  await page.getByText('Temp Supplier').first().click(); await dlg2().getByRole('button', { name: 'Delete', exact: true }).click(); await page.getByRole('heading', { name: 'Temp Supplier' }).waitFor({ state: 'detached', timeout: 8000 }); step('supplier deleted');
+  await go('Purchases'); await page.getByRole('button', { name: 'New purchase' }).click(); await dlg2().getByLabel('Product').selectOption({ label: 'Orange' }); await dlg2().getByLabel('Quantity (kg)').fill('100'); await dlg2().getByLabel('Price per kg').fill('2'); await dlg2().getByRole('button', { name: 'Save' }).click();
+  await page.getByText(/LOT-\d{4}-000002/).first().waitFor({ timeout: 8000 }); await page.getByText(/LOT-\d{4}-000002/).first().click(); await dlg2().getByRole('button', { name: 'Edit' }).click(); await dlg2().getByLabel('Price per kg').fill('3'); await dlg2().getByRole('button', { name: 'Save' }).click();
+  await dlg2().getByText('300.000').first().waitFor({ timeout: 8000 }).catch(async () => { await page.screenshot({ path: `${OUT}/edit-fail.png` }); throw new Error('edited purchase total not shown'); }); step('purchase edited (total recomputed)');
+  await dlg2().getByRole('button', { name: 'Delete', exact: true }).click(); await page.getByRole('heading', { name: /LOT-\d{4}-000002/ }).waitFor({ state: 'detached', timeout: 8000 }); step('purchase deleted');
+  await go('Finance'); await page.getByRole('tab', { name: 'Expenses' }).click(); await page.getByRole('button', { name: 'Add expense' }).click(); await dlg2().getByLabel('Amount').fill('50'); await dlg2().getByRole('button', { name: 'Save' }).click(); await page.getByText('50.000').first().waitFor({ timeout: 8000 });
+  await page.getByText('50.000').first().click(); await dlg2().getByLabel('Amount').fill('75'); await dlg2().getByRole('button', { name: 'Save' }).click(); await page.getByText('75.000').first().waitFor({ timeout: 8000 }); step('expense edited');
+  await page.getByText('75.000').first().click(); await dlg2().getByRole('button', { name: 'Delete', exact: true }).click(); await page.getByRole('heading', { name: 'Edit' }).waitFor({ state: 'detached', timeout: 8000 }); step('expense deleted');
+  await go('Products'); await page.getByText('Orange').first().click(); await dlg2().getByRole('button', { name: 'Delete', exact: true }).click(); await page.getByText(/still in use/i).first().waitFor({ timeout: 8000 }); step('delete refused while product has stock (guard message shown)'); await page.keyboard.press('Escape');
+  for (const n of ['Dashboard', 'Purchases', 'Plastic Crates', 'Sales', 'Inventory', 'Finance', 'Warehouses', 'Settings']) { await go(n); await page.waitForTimeout(700); await page.screenshot({ path: `${OUT}/qa-${n.replace(/\W+/g, '_')}.png` }); }
   // ---- every screen, EN then AR, at phone width: no overflow, no console errors ----
   const sweep = async (label) => {
     await page.getByRole('button', { name: /^(Menu|القائمة)$/ }).first().click();
@@ -77,4 +92,4 @@ const j = async (p, method = 'GET', body, tok) => { const r = await fetch(API + 
   await go('Settings'); await page.getByRole('button', { name: 'AR', exact: true }).click(); assert.equal(await page.evaluate(() => document.documentElement.dir), 'rtl');
   await sweep('AR'); await page.waitForTimeout(300); await page.screenshot({ path: `${OUT}/m3-ar.png` }); step('all screens render without overflow (AR, RTL)');
   assert.deepEqual(errors, [], errors.join('\n')); await b.close(); console.log('MODULES E2E OK');
-})().catch((e) => { console.error('E2E FAILED:', e.message); process.exit(1); });
+})().catch(async (e) => { console.error('E2E FAILED:', e.message); try { await globalThis.__page?.screenshot({ path: `${OUT}/failure.png` }); } catch {} process.exit(1); });

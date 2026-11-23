@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CloudOff, LogOut, RefreshCw, Download } from 'lucide-react';
+import { CloudOff, Download, ListChecks, LogOut, RefreshCw, Trash2 } from 'lucide-react';
 import { ApiError, apiBase, call, type Session } from '../api/client';
 import { useGet } from '../api/data';
 import { LANGS } from '../i18n';
@@ -8,7 +8,7 @@ import { useLang, useOp } from '../lib/hooks';
 import { fmtDate, fmtMoney } from '../lib/format';
 import { kgToG, moneyToM } from '../lib/units';
 import { discardOp, flushNow, getStore, getSyncState, retryOp, subscribeSync } from '../sync/engine';
-import { Badge, Button, Card, Empty, ErrorNote, Form, OutcomeBanner, Sheet, Tabs } from '../ui/kit';
+import { AddBar, Badge, Button, Card, DangerButton, Empty, ErrorNote, Form, ListItem, OutcomeBanner, Sheet, Tabs } from '../ui/kit';
 import { LangSwitch } from '../ui/LangSwitch';
 
 const semverGt = (a: string, b: string) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0); } return false; };
@@ -30,17 +30,23 @@ export function SyncPanel() {
 }
 
 const MASTER = [
-  { key: 'grades', entity: 'grades', title: 'set.grades', fields: [{ name: 'name', label: 'f.name', req: true }, { name: 'rank', label: 'set.rank', type: 'number' }], map: (v: any) => ({ name: v.name, rank: v.rank ? Math.round(Number(v.rank)) : 0 }), show: (r: any) => r.name },
-  { key: 'pack-formats', entity: 'pack-formats', title: 'set.formats', fields: [{ name: 'name', label: 'f.name', req: true }, { name: 'kg', label: 'set.netKg', type: 'number', req: true }], map: (v: any) => ({ name: v.name, net_g: kgToG(v.kg) }), show: (r: any) => `${r.name} · ${r.net_g / 1000} kg` },
-  { key: 'crate-types', entity: 'crate-types', title: 'set.crateTypes', fields: [{ name: 'name', label: 'f.name', req: true }, { name: 'kg', label: 'set.capKg', type: 'number', req: true }], map: (v: any) => ({ name: v.name, max_g: kgToG(v.kg) }), show: (r: any) => `${r.name} · ${r.max_g / 1000} kg` },
-  { key: 'packaging-materials', entity: 'packaging-materials', title: 'set.materials', fields: [{ name: 'name', label: 'f.name', req: true }, { name: 'cost', label: 'set.unitCost', type: 'number' }], map: (v: any) => ({ name: v.name, unit_cost_millimes: moneyToM(v.cost || '0') }), show: (r: any) => `${r.name} · ${fmtMoney(r.unit_cost_millimes, 'en')}` },
+  { key: 'grades', entity: 'grades', title: 'set.grades', fields: [{ name: 'name', label: 'f.name', req: true }, { name: 'rank', label: 'set.rank', type: 'number' }], map: (v: any) => ({ name: v.name, rank: v.rank ? Math.round(Number(v.rank)) : 0 }), init: (r: any) => ({ name: r.name, rank: String(r.rank ?? 0) }), show: (r: any) => r.name },
+  { key: 'pack-formats', entity: 'pack-formats', title: 'set.formats', fields: [{ name: 'name', label: 'f.name', req: true }, { name: 'kg', label: 'set.netKg', type: 'number', req: true }], map: (v: any) => ({ name: v.name, net_g: kgToG(v.kg) }), init: (r: any) => ({ name: r.name, kg: String(r.net_g / 1000) }), show: (r: any) => `${r.name} · ${r.net_g / 1000} kg` },
+  { key: 'crate-types', entity: 'crate-types', title: 'set.crateTypes', fields: [{ name: 'name', label: 'f.name', req: true }, { name: 'kg', label: 'set.capKg', type: 'number', req: true }], map: (v: any) => ({ name: v.name, max_g: kgToG(v.kg) }), init: (r: any) => ({ name: r.name, kg: String(r.max_g / 1000) }), show: (r: any) => `${r.name} · ${r.max_g / 1000} kg` },
+  { key: 'packaging-materials', entity: 'packaging-materials', title: 'set.materials', fields: [{ name: 'name', label: 'f.name', req: true }, { name: 'cost', label: 'set.unitCost', type: 'number' }], map: (v: any) => ({ name: v.name, unit_cost_millimes: moneyToM(v.cost || '0') }), init: (r: any) => ({ name: r.name, cost: String((r.unit_cost_millimes ?? 0) / 1000) }), show: (r: any) => `${r.name} · ${fmtMoney(r.unit_cost_millimes, 'en')}` },
 ] as const;
 function MasterData() {
-  const { t } = useTranslation(); const [k, setK] = useState<(typeof MASTER)[number]['key']>('grades'); const m = MASTER.find((x) => x.key === k)!; const list = useGet<any[]>(`/v1/${m.key}`, [k]); const op = useOp(); const [add, setAdd] = useState(false);
+  const { t } = useTranslation(); const [k, setK] = useState<(typeof MASTER)[number]['key']>('grades'); const m = MASTER.find((x) => x.key === k)!; const list = useGet<any[]>(`/v1/${m.key}`, [k]); const op = useOp(); const [sheet, setSheet] = useState<null | { row?: any }>(null);
+  async function save(v: Record<string, string>) {
+    const data = m.map(v); const o = sheet?.row ? await op.run('crud.update', { entity: m.entity, id: sheet.row.id, data }) : await op.run('crud.create', { entity: m.entity, data: { id: crypto.randomUUID(), ...data } });
+    if (o.state === 'confirmed') { await list.reload(); setSheet(null); }
+  }
+  async function del() { const o = await op.run('crud.delete', { entity: m.entity, id: sheet!.row.id }); if (o.state === 'confirmed') { await list.reload(); setSheet(null); } }
   return (
-    <div className="space-y-3"><Tabs tabs={MASTER.map((x) => ({ id: x.key, label: t(x.title) }))} value={k} onChange={setK} /><Button variant="ghost" className="w-full" onClick={() => { op.reset(); setAdd(true); }}>{t('common.add')}</Button>
-      {(list.data ?? []).length === 0 ? <Empty>{t('common.none')}</Empty> : (list.data ?? []).map((r) => <Card key={r.id} className="flex items-center justify-between !p-3 text-sm"><span>{m.show(r)}</span><button className="text-xs font-semibold text-danger" onClick={async () => { if (!confirm(t('common.confirmArchive'))) return; await op.run('crud.delete', { entity: m.entity, id: r.id }); await list.reload(); }}>{t('common.delete')}</button></Card>)}
-      {add && <Sheet title={t(m.title)} onClose={() => setAdd(false)}><Form fields={m.fields.map((f: any) => ({ ...f, label: t(f.label) }))} submit={t('common.save')} busy={op.busy} extra={<OutcomeBanner o={op.outcome} />} onSubmit={async (v) => { const o = await op.run('crud.create', { entity: m.entity, data: { id: crypto.randomUUID(), ...m.map(v) } }); if (o.state === 'confirmed') { await list.reload(); setAdd(false); } }} /></Sheet>}</div>
+    <div className="space-y-3"><Tabs tabs={MASTER.map((x) => ({ id: x.key, label: t(x.title) }))} value={k} onChange={setK} /><AddBar onClick={() => { op.reset(); setSheet({}); }}>{t('common.add')}</AddBar>
+      {(list.data ?? []).length === 0 ? <Empty icon={ListChecks}>{t('common.none')}</Empty> : <ul className="space-y-2.5">{(list.data ?? []).map((r) => <li key={r.id}><ListItem icon={ListChecks} onClick={() => { op.reset(); setSheet({ row: r }); }} title={m.show(r)} /></li>)}</ul>}
+      {sheet && <Sheet title={sheet.row ? t('common.edit') : t(m.title)} onClose={() => setSheet(null)}><Form key={`${k}${sheet.row?.id ?? 'new'}`} fields={m.fields.map((f: any) => ({ ...f, label: t(f.label) }))} initial={sheet.row ? m.init(sheet.row) : {}} submit={t('common.save')} busy={op.busy} extra={<OutcomeBanner o={op.outcome} />} onSubmit={save} />
+        {sheet.row && <div className="mt-3"><DangerButton icon={Trash2} confirmText={t('common.confirmDelete')} onConfirm={del}>{t('common.remove')}</DangerButton></div>}</Sheet>}</div>
   );
 }
 

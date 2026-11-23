@@ -17,7 +17,7 @@ const BOTTOM = ['dashboard', 'reception', 'crates', 'inventory', 'sales', 'purch
 
 function SyncBadge({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation(); const st = useSyncExternalStore(subscribeSync, getSyncState); const n = st.counts.pending + st.counts.failed;
-  return <button onClick={onClick} aria-label={`${t('sync.title')}: ${st.online ? t('sync.online') : t('sync.offline')}${n ? `, ${n}` : ''}`} className="relative grid size-11 place-items-center rounded-xl active:bg-white/10">{st.online ? <Cloud aria-hidden /> : <CloudOff aria-hidden />}{n > 0 && <span className={`absolute end-1 top-1 grid min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold ${st.counts.failed ? 'bg-danger' : 'bg-gold text-ink'}`}>{n}</span>}</button>;
+  return <button onClick={onClick} aria-label={`${t('sync.title')}: ${st.online ? t('sync.online') : t('sync.offline')}${n ? `, ${n}` : ''}`} className="press relative grid size-11 place-items-center rounded-xl active:bg-white/10">{st.online ? <Cloud aria-hidden /> : <CloudOff aria-hidden />}{n > 0 && <span className={`absolute end-1 top-1 grid min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold ${st.counts.failed ? 'bg-danger' : 'bg-gold text-ink'}`}>{n}</span>}</button>;
 }
 function Shell({ s, onOut }: { s: Session; onOut: () => void }) {
   const { t } = useTranslation(); const role = s.user.role; const allowed = useMemo(() => NAV.filter((n) => canDo(role, n.perm)), [role]);
@@ -35,23 +35,25 @@ function Shell({ s, onOut }: { s: Session; onOut: () => void }) {
   const unread = notif.data?.unread ?? 0;
   const Item = ({ id, bottom: b = false }: { id: string; bottom?: boolean }) => {
     const n = NAV.find((x) => x.id === id)!; const on = route === id; const I = n.icon;
-    return b ? <button onClick={() => go(id)} aria-current={on ? 'page' : undefined} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${on ? 'text-forest' : 'text-muted'}`}><I size={22} aria-hidden /><span>{t(`nav.${id}`)}</span></button>
-      : <button onClick={() => go(id)} aria-current={on ? 'page' : undefined} className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-start text-[15px] ${on ? 'bg-mint font-semibold text-forest' : 'text-ink'}`}><I size={20} aria-hidden /><span className="flex-1">{t(`nav.${id}`)}</span>{id === 'notifications' && unread > 0 && <span className="rounded-full bg-danger px-2 py-0.5 text-[10px] font-bold text-white">{unread}</span>}</button>;
+    return b ? <button onClick={() => go(id)} aria-current={on ? 'page' : undefined} className="press relative flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold">
+        <span className={`grid h-8 w-14 place-items-center rounded-full transition-colors ${on ? 'bg-forest text-white shadow-md shadow-forest/30' : 'text-muted'}`}><I size={20} aria-hidden /></span><span className={on ? 'text-forest' : 'text-muted'}>{t(`nav.${id}`)}</span></button>
+      : <button onClick={() => go(id)} aria-current={on ? 'page' : undefined} className={`press flex min-h-12 w-full items-center gap-3 rounded-2xl px-3 text-start text-[15px] ${on ? 'bg-leaf-soft font-semibold text-forest' : 'text-ink active:bg-mist'}`}>
+        <span className={`grid size-9 place-items-center rounded-xl ${on ? 'bg-forest text-white' : 'bg-mist text-leaf'}`}><I size={18} aria-hidden /></span><span className="flex-1">{t(`nav.${id}`)}</span>{id === 'notifications' && unread > 0 && <span className="rounded-full bg-danger px-2 py-0.5 text-[10px] font-bold text-white">{unread}</span>}</button>;
   };
   return (
     <NavContext.Provider value={{ go, route, arg, role }}>
       <div className="mx-auto flex h-full max-w-3xl flex-col">
-        <header className="flex items-center justify-between bg-forest px-2 pb-2 pt-[max(.5rem,env(safe-area-inset-top))] text-white">
-          <button onClick={() => setDrawer(true)} aria-label={t('nav.menu')} className="grid size-11 place-items-center rounded-xl active:bg-white/10"><Menu aria-hidden /></button>
-          <h1 className="truncate px-2 text-base font-semibold">{t(`nav.${route}`)}</h1>
-          <div className="flex">{canDo(role, 'notifications.read') && <button onClick={() => go('notifications')} aria-label={t('nav.notifications')} className="relative grid size-11 place-items-center rounded-xl active:bg-white/10"><Bell aria-hidden />{unread > 0 && <span className="absolute end-1 top-1 grid min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-bold">{unread}</span>}</button>}<SyncBadge onClick={() => go('settings')} /></div>
+        <header className="bg-appbar flex items-center justify-between px-2 pb-2.5 pt-[max(.5rem,env(safe-area-inset-top))] text-white shadow-lg shadow-forest/20">
+          <button onClick={() => setDrawer(true)} aria-label={t('nav.menu')} className="press grid size-11 place-items-center rounded-xl active:bg-white/10"><Menu aria-hidden /></button>
+          <h1 className="truncate px-2 text-[17px] font-bold tracking-tight">{t(`nav.${route}`)}</h1>
+          <div className="flex">{canDo(role, 'notifications.read') && <button onClick={() => go('notifications')} aria-label={t('nav.notifications')} className="press relative grid size-11 place-items-center rounded-xl active:bg-white/10"><Bell aria-hidden />{unread > 0 && <span className="absolute end-1 top-1 grid min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-bold">{unread}</span>}</button>}<SyncBadge onClick={() => go('settings')} /></div>
         </header>
-        <main className="flex-1 overflow-y-auto px-4 py-4">{body[route] ?? body.settings}</main>
-        <nav aria-label={t('nav.menu')} className="flex border-t border-fresh/20 bg-white pb-[env(safe-area-inset-bottom)]">{bottom.map((id) => <Item key={id} id={id} bottom />)}<button onClick={() => setDrawer(true)} className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted"><Menu size={22} aria-hidden /><span>{t('nav.more')}</span></button></nav>
+        <main key={route} className="rise flex-1 overflow-y-auto bg-mist/60 px-4 pb-6 pt-4">{body[route] ?? body.settings}</main>
+        <nav aria-label={t('nav.menu')} className="flex border-t border-line bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] pt-1 shadow-[0_-8px_24px_-12px_rgb(22_75_53/.25)] backdrop-blur">{bottom.map((id) => <Item key={id} id={id} bottom />)}<button onClick={() => setDrawer(true)} className="press flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-muted"><span className="grid h-8 w-14 place-items-center rounded-full"><Menu size={20} aria-hidden /></span><span>{t('nav.more')}</span></button></nav>
         {drawer && <div className="fixed inset-0 z-20 flex" role="dialog" aria-modal="true" aria-label={t('nav.menu')}>
-          <div className="flex w-[82%] max-w-sm flex-col bg-white shadow-2xl"><div className="flex items-center justify-between p-4 pt-[max(1rem,env(safe-area-inset-top))]"><Wordmark /><button onClick={() => setDrawer(false)} aria-label={t('common.cancel')} className="grid size-11 place-items-center"><X aria-hidden /></button></div>
-            <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">{allowed.map((n) => <Item key={n.id} id={n.id} />)}</div></div>
-          <button className="flex-1 bg-forest/40" onClick={() => setDrawer(false)} aria-label={t('common.cancel')} /></div>}
+          <div className="drawer-in flex w-[84%] max-w-sm flex-col rounded-e-[28px] bg-white shadow-2xl"><div className="bg-hero flex items-center justify-between rounded-te-[28px] p-4 pt-[max(1rem,env(safe-area-inset-top))] text-white"><Wordmark light /><button onClick={() => setDrawer(false)} aria-label={t('common.cancel')} className="press grid size-11 place-items-center rounded-full bg-white/10"><X aria-hidden /></button></div>
+            <div className="flex-1 space-y-1 overflow-y-auto px-3 py-3">{allowed.map((n) => <Item key={n.id} id={n.id} />)}</div></div>
+          <button className="backdrop-in flex-1 bg-forest/45 backdrop-blur-[2px]" onClick={() => setDrawer(false)} aria-label={t('common.cancel')} /></div>}
       </div>
     </NavContext.Provider>
   );

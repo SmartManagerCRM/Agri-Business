@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Trash2 } from 'lucide-react';
+import { Cog, PackageCheck, Plus, Trash2, Undo2 } from 'lucide-react';
 import { useGet } from '../api/data';
 import { useLang, useOp, useOptions } from '../lib/hooks';
 import { fmtDate, fmtKg, fmtMoney } from '../lib/format';
 import { dateToMs, kgToG, moneyToM, today } from '../lib/units';
-import { Badge, Button, Card, Empty, ErrorNote, Field, OutcomeBanner, Select, Spinner, Tabs, TextArea } from '../ui/kit';
+import { Badge, Button, Card, Empty, ErrorNote, Field, IconButton, OutcomeBanner, Select, Spinner, Tabs, TextArea, Avatar } from '../ui/kit';
 
 /** Processing & sorting: pick what goes in, say what comes out (by grade) and what was lost. Mass must balance exactly. */
 export function Processing() {
@@ -27,13 +27,14 @@ export function Processing() {
   return (
     <div className="space-y-3">
       <Tabs tabs={[{ id: 'new', label: t('proc.new') }, { id: 'history', label: t('proc.history') }]} value={tab} onChange={setTab} />
-      {tab === 'history' ? (hist.loading && !hist.data ? <Spinner /> : (hist.data ?? []).length === 0 ? <Empty>{t('common.none')}</Empty> : <ul className="space-y-2">{(hist.data ?? []).map((h) => <li key={h.id}><Card className="space-y-1"><div className="flex justify-between"><span className="font-semibold">{h.op_no} · {h.product_name}</span><span className="text-xs text-muted">{fmtDate(h.performed_at, lang)}</span></div>
-        <div className="text-sm text-muted">{t('proc.input')}: {kgf(h.input_g)} → {h.outputs.map((o: any) => `${o.grade} ${fmtKg(o.qty_g, lang)}`).join(' · ')} · {t('proc.loss')} {fmtKg(h.loss_g + h.damaged_g, lang)}</div><div className="text-xs text-muted">{t('proc.expense')}: {fmtMoney(h.expense_millimes, lang)}{h.employees ? ` · ${h.employees}` : ''}</div></Card></li>)}</ul>) : (
+      {tab === 'history' ? (hist.loading && !hist.data ? <Spinner /> : (hist.data ?? []).length === 0 ? <Empty icon={Cog}>{t('common.none')}</Empty> : <ul className="space-y-2.5">{op.outcome?.state === 'failed' && <li><OutcomeBanner o={op.outcome} /></li>}{(hist.data ?? []).map((h) => <li key={h.id}><Card className="flex items-start gap-3 !p-3.5"><Avatar icon={Cog} /><div className="min-w-0 flex-1 space-y-0.5"><div className="flex justify-between gap-2"><span className="truncate font-semibold">{h.op_no} · {h.product_name}</span><span className="shrink-0 text-xs text-muted">{fmtDate(h.performed_at, lang)}</span></div>
+        <div className="text-sm text-muted">{t('proc.input')}: {kgf(h.input_g)} → {h.outputs.map((o: any) => `${o.grade} ${fmtKg(o.qty_g, lang)}`).join(' · ')} · {t('proc.loss')} {fmtKg(h.loss_g + h.damaged_g, lang)}</div><div className="text-xs text-muted">{t('proc.expense')}: {fmtMoney(h.expense_millimes, lang)}{h.employees ? ` · ${h.employees}` : ''}</div></div>
+        <IconButton icon={Undo2} tone="danger" label={t('common.undo')} onClick={async () => { if (!window.confirm(t('common.confirmUndo'))) return; const o = await op.run('processing.void', { opId: h.id }); if (o.state === 'confirmed') await Promise.all([hist.reload(), inv.reload()]); }} /></Card></li>)}</ul>) : (
         <form onSubmit={submit} className="space-y-3" noValidate>
           <Select label={t('f.product')} value={product} onChange={(e) => { setPid(e.target.value); setUse({}); }} options={prods.options} />
           <Card className="space-y-2"><h3 className="text-sm font-semibold">{t('proc.inputs')}</h3>
             {inv.loading && !inv.data ? <Spinner /> : bulk.length === 0 ? <Empty>{t('proc.noBulk')}</Empty> : bulk.map((r) => <div key={r.bucket_key} className="flex items-center gap-2"><div className="min-w-0 flex-1 text-sm"><div className="truncate font-medium">{r.lot_number} · {t('f.grade')} {r.grade}</div><div className="truncate text-xs text-muted">{r.location_label} · {kgf(r.qty_g)}{r.crate_code ? ` · ${r.crate_code}` : ''}</div></div>
-              <input aria-label={`${r.lot_number} kg`} inputMode="decimal" placeholder="kg" value={use[r.bucket_key] ?? ''} onChange={(e) => setUse({ ...use, [r.bucket_key]: e.target.value })} className="min-h-11 w-24 rounded-xl border border-fresh/40 bg-white px-3 text-end" />
+              <input aria-label={`${r.lot_number} kg`} inputMode="decimal" placeholder="kg" value={use[r.bucket_key] ?? ''} onChange={(e) => setUse({ ...use, [r.bucket_key]: e.target.value })} className="min-h-11 w-24 rounded-2xl border border-line bg-white px-3 text-end" />
               <button type="button" className="text-xs font-semibold text-leaf" onClick={() => setUse({ ...use, [r.bucket_key]: String(r.qty_g / 1000) })}>{t('proc.all')}</button></div>)}
             <div className="text-end text-sm font-semibold">{t('proc.totalIn')}: {kgf(totalIn)}</div></Card>
           <Card className="space-y-3"><h3 className="text-sm font-semibold">{t('proc.outputs')}</h3>
@@ -73,8 +74,9 @@ export function Packaging() {
   return (
     <div className="space-y-3">
       <Tabs tabs={[{ id: 'new', label: t('pack.new') }, { id: 'history', label: t('proc.history') }]} value={tab} onChange={setTab} />
-      {tab === 'history' ? (hist.loading && !hist.data ? <Spinner /> : (hist.data ?? []).length === 0 ? <Empty>{t('common.none')}</Empty> : <ul className="space-y-2">{(hist.data ?? []).map((h) => <li key={h.id}><Card className="space-y-1"><div className="flex justify-between"><span className="font-semibold">{h.op_no} · {h.product_name}</span><span className="text-xs text-muted">{fmtDate(h.performed_at, lang)}</span></div>
-        <div className="text-sm">{h.packs} × {h.format_name} · {t('f.grade')} {h.grade} <Badge tone="info">{fmtKg(h.net_g, lang)} {t('common.kg')}</Badge></div><div className="flex justify-between text-xs text-muted"><span>{t('pack.costPerPack')}: <b className="text-forest">{fmtMoney(h.cost_per_pack_millimes, lang)}</b></span><span>{t('pack.costPerKg')}: {fmtMoney(h.cost_per_kg_millimes, lang)}</span></div></Card></li>)}</ul>) : (
+      {tab === 'history' ? (hist.loading && !hist.data ? <Spinner /> : (hist.data ?? []).length === 0 ? <Empty icon={PackageCheck}>{t('common.none')}</Empty> : <ul className="space-y-2.5">{op.outcome?.state === 'failed' && <li><OutcomeBanner o={op.outcome} /></li>}{(hist.data ?? []).map((h) => <li key={h.id}><Card className="flex items-start gap-3 !p-3.5"><Avatar icon={PackageCheck} tone="gold" /><div className="min-w-0 flex-1 space-y-0.5"><div className="flex justify-between gap-2"><span className="truncate font-semibold">{h.op_no} · {h.product_name}</span><span className="shrink-0 text-xs text-muted">{fmtDate(h.performed_at, lang)}</span></div>
+        <div className="text-sm">{h.packs} × {h.format_name} · {t('f.grade')} {h.grade} <Badge tone="info">{fmtKg(h.net_g, lang)} {t('common.kg')}</Badge></div><div className="flex justify-between text-xs text-muted"><span>{t('pack.costPerPack')}: <b className="text-forest">{fmtMoney(h.cost_per_pack_millimes, lang)}</b></span><span>{t('pack.costPerKg')}: {fmtMoney(h.cost_per_kg_millimes, lang)}</span></div></div>
+        <IconButton icon={Undo2} tone="danger" label={t('common.undo')} onClick={async () => { if (!window.confirm(t('common.confirmUndo'))) return; const o = await op.run('packaging.void', { opId: h.id }); if (o.state === 'confirmed') await Promise.all([hist.reload(), inv.reload()]); }} /></Card></li>)}</ul>) : (
         <form onSubmit={submit} className="space-y-3" noValidate>
           <Select label={t('f.product')} value={product} onChange={(e) => { setPid(e.target.value); setF({ ...f, grade: '' }); }} options={prods.options} />
           {inv.loading && !inv.data ? <Spinner /> : gradesAvail.length === 0 ? <Empty>{t('proc.noBulk')}</Empty> : <>
