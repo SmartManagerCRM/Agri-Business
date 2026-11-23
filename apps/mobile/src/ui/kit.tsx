@@ -4,8 +4,9 @@ import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CloudOff, Clock
 import type { Outcome } from '../sync/engine';
 
 /* ============================== surfaces ============================== */
-export const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) =>
-  <div className={`rounded-3xl bg-white p-4 shadow-card ring-1 ring-forest/[.04] ${className}`}>{children}</div>;
+export const Card = ({ children, className = '', onClick }: { children: ReactNode; className?: string; onClick?: () => void }) => onClick
+  ? <button type="button" onClick={onClick} className={`press block w-full rounded-3xl bg-white p-4 text-start shadow-card ring-1 ring-forest/[.04] ${className}`}>{children}</button>
+  : <div className={`rounded-3xl bg-white p-4 shadow-card ring-1 ring-forest/[.04] ${className}`}>{children}</div>;
 
 const TONES = {
   green: { bg: 'bg-leaf-soft', fg: 'text-leaf' }, gold: { bg: 'bg-amber-soft', fg: 'text-gold-deep' }, rose: { bg: 'bg-rose-soft', fg: 'text-danger' },
@@ -120,14 +121,15 @@ export function ListItem({ icon, tone = 'green', title, subtitle, meta, trailing
     ? <button type="button" onClick={onClick} className="press w-full rounded-3xl bg-white p-3.5 text-start shadow-card ring-1 ring-forest/[.04]">{body}</button>
     : <div className="rounded-3xl bg-white p-3.5 shadow-card ring-1 ring-forest/[.04]">{body}</div>;
 }
-export function KpiTile({ icon, label, value, sub, tone = 'green', negative }: { icon: LucideIcon; label: string; value: ReactNode; sub?: ReactNode; tone?: Tone; negative?: boolean }) {
+export function KpiTile({ icon, label, value, sub, tone = 'green', negative, onClick }: { icon: LucideIcon; label: string; value: ReactNode; sub?: ReactNode; tone?: Tone; negative?: boolean; onClick?: () => void }) {
+  const Wrap: any = onClick ? 'button' : 'div';
   return (
-    <div className="rounded-3xl bg-white p-3.5 shadow-card ring-1 ring-forest/[.04]">
+    <Wrap type={onClick ? 'button' : undefined} onClick={onClick} className={`h-full w-full rounded-3xl bg-white p-3.5 text-start shadow-card ring-1 ring-forest/[.04] ${onClick ? 'press' : ''}`}>
       <Avatar icon={icon} tone={negative ? 'rose' : tone} size={36} />
       <div className="mt-2.5 text-[11px] font-semibold uppercase leading-tight tracking-wide text-muted">{label}</div>
       <div className={`mt-0.5 text-[19px] font-bold leading-snug tracking-tight tabular-nums ${negative ? 'text-danger' : 'text-forest'}`}>{value}</div>
       {sub && <div className="mt-1 text-[11px] leading-snug text-muted">{sub}</div>}
-    </div>
+    </Wrap>
   );
 }
 /** Legacy stat card (kept for screens not yet migrated). */

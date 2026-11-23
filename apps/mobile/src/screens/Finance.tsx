@@ -12,31 +12,31 @@ const CURS = ['TND', 'EUR', 'USD', 'SAR', 'GBP'].map((c) => ({ value: c, label: 
 const CATS = ['transport', 'storage', 'electricity', 'labor', 'packaging', 'maintenance', 'other'];
 type Tab = 'summary' | 'owed' | 'expenses' | 'profit' | 'rates';
 export function Finance() {
-  const { t } = useTranslation(); const [tab, setTab] = useState<Tab>('summary');
+  const { t } = useTranslation(); const nav = useNav(); const [tab, setTab] = useState<Tab>((['summary', 'owed', 'expenses', 'profit', 'rates'] as const).find((x) => x === nav.arg) ?? 'summary');
   return <div className="space-y-3"><Tabs tabs={[{ id: 'summary', label: t('fin.summary') }, { id: 'owed', label: t('fin.apAr') }, { id: 'expenses', label: t('fin.expenses') }, { id: 'profit', label: t('fin.profitability') }, { id: 'rates', label: t('fin.rates') }]} value={tab} onChange={setTab} />
-    {tab === 'summary' ? <Summary /> : tab === 'owed' ? <Owed /> : tab === 'expenses' ? <Expenses /> : tab === 'profit' ? <Profit /> : <Rates />}</div>;
+    {tab === 'summary' ? <Summary onTab={setTab} /> : tab === 'owed' ? <Owed /> : tab === 'expenses' ? <Expenses /> : tab === 'profit' ? <Profit /> : <Rates />}</div>;
 }
 const PERIOD = (p: string) => { const now = Date.now(), d = new Date(); return { from: p === 'month' ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) : p === 'quarter' ? now - 90 * DAY : p === 'year' ? now - 365 * DAY : 0, to: now }; };
-function Summary() {
+function Summary({ onTab }: { onTab: (t: Tab) => void }) {
   const { t } = useTranslation(); const lang = useLang(); const [p, setP] = useState('year'); const r = useMemo(() => PERIOD(p), [p]); const s = useGet<any>(`/v1/finance/summary?from=${r.from}&to=${r.to}`, [p]); const M = (n: number) => fmtMoney(n, lang);
   if (!s.data) return <Spinner />; const x = s.data;
   return (
     <div className="space-y-3"><Select label={t('dashboard.period')} value={p} onChange={(e) => setP(e.target.value)} options={['month', 'quarter', 'year', 'all'].map((k) => ({ value: k, label: t(`dashboard.p_${k}`) }))} />
-      <Card className="space-y-1.5"><div className="flex items-center justify-between"><h3 className="font-semibold">{t('fin.profitTitle')}</h3><Badge tone="ok">{t('common.actual')}</Badge></div><p className="text-xs text-muted">{t('fin.profitNote')}</p>
+      <Card onClick={() => onTab('profit')} className="space-y-1.5"><div className="flex items-center justify-between"><h3 className="font-semibold">{t('fin.profitTitle')}</h3><Badge tone="ok">{t('common.actual')}</Badge></div><p className="text-xs text-muted">{t('fin.profitNote')}</p>
         <Row k={t('fin.revenue')} v={M(x.profit.revenue)} /><Row k={t('fin.cogs')} v={`−${M(x.profit.costOfGoodsSold)}`} /><Row k={t('dashboard.grossProfit')} v={M(x.profit.grossProfit)} bold /><Row k={t('dashboard.opex')} v={`−${M(x.profit.operatingExpenses)}`} /><Row k={t('dashboard.netResult')} v={M(x.profit.netOperatingResult)} bold /></Card>
       <Card className="space-y-1.5"><div className="flex items-center justify-between"><h3 className="font-semibold">{t('fin.cashTitle')}</h3><Badge tone="ok">{t('common.actual')}</Badge></div><p className="text-xs text-muted">{t('fin.cashNote')}</p>
         <Row k={t('fin.receipts')} v={M(x.cash.customerReceipts)} /><Row k={t('fin.supplierPaid')} v={`−${M(x.cash.supplierPayments)}`} /><Row k={t('fin.purchaseExp')} v={`−${M(x.cash.purchaseExpenses)}`} /><Row k={t('fin.production')} v={`−${M(x.cash.processingCosts + x.cash.packagingCosts)}`} /><Row k={t('dashboard.opex')} v={`−${M(x.cash.operatingExpenses)}`} /><Row k={t('dashboard.cashFlow')} v={M(x.cash.netCashFlow)} bold /></Card>
-      <div className="grid grid-cols-2 gap-2"><Card className="!p-3"><div className="text-xs text-muted">{t('dashboard.payable')}</div><div className="font-semibold tabular-nums">{M(x.payables)}</div></Card><Card className="!p-3"><div className="text-xs text-muted">{t('dashboard.receivable')}</div><div className="font-semibold tabular-nums">{M(x.receivables)}</div></Card></div>
-      {x.profit.expensesByCategory.length > 0 && <Card className="space-y-1">{x.profit.expensesByCategory.map((e: any) => <Row key={e.category} k={t(`exp.${e.category}`)} v={M(e.amount)} />)}</Card>}
+      <div className="grid grid-cols-2 gap-2"><Card onClick={() => onTab('owed')} className="!p-3"><div className="text-xs text-muted">{t('dashboard.payable')}</div><div className="font-semibold tabular-nums">{M(x.payables)}</div></Card><Card onClick={() => onTab('owed')} className="!p-3"><div className="text-xs text-muted">{t('dashboard.receivable')}</div><div className="font-semibold tabular-nums">{M(x.receivables)}</div></Card></div>
+      {x.profit.expensesByCategory.length > 0 && <Card onClick={() => onTab('expenses')} className="space-y-1">{x.profit.expensesByCategory.map((e: any) => <Row key={e.category} k={t(`exp.${e.category}`)} v={M(e.amount)} />)}</Card>}
     </div>
   );
 }
 function Owed() {
-  const { t } = useTranslation(); const lang = useLang(); const ap = useGet<any>('/v1/finance/payables'); const ar = useGet<any>('/v1/finance/receivables'); const now = Date.now();
+  const { t } = useTranslation(); const lang = useLang(); const nav = useNav(); const ap = useGet<any>('/v1/finance/payables'); const ar = useGet<any>('/v1/finance/receivables'); const now = Date.now();
   const due = (ms: number) => (ms < now ? <Badge tone="bad">{t('fin.overdue')}</Badge> : <Badge>{fmtDate(ms, lang)}</Badge>);
   return (
-    <div className="space-y-3"><h3 className="text-sm font-semibold">{t('dashboard.payable')}: {fmtMoney(ap.data?.total ?? 0, lang)}</h3>{(ap.data?.items ?? []).length ? ap.data.items.map((i: any) => <Card key={i.lot_id} className="space-y-0.5"><div className="flex justify-between"><span className="font-medium">{i.lot_number} · {i.supplier_name || '—'}</span>{due(i.due_at)}</div><div className="text-sm tabular-nums text-danger">{fmtMoney(i.outstanding, lang)}</div></Card>) : <Empty>{t('common.none')}</Empty>}
-      <h3 className="text-sm font-semibold">{t('dashboard.receivable')}: {fmtMoney(ar.data?.total ?? 0, lang)}</h3>{(ar.data?.items ?? []).length ? ar.data.items.map((i: any) => <Card key={i.order_id} className="space-y-0.5"><div className="flex justify-between"><span className="font-medium">{i.order_no} · {i.customer_name}</span>{due(i.due_at)}</div><div className="text-sm tabular-nums text-danger">{fmtMoney(i.outstanding, lang)}</div></Card>) : <Empty>{t('common.none')}</Empty>}
+    <div className="space-y-3"><h3 className="text-sm font-semibold">{t('dashboard.payable')}: {fmtMoney(ap.data?.total ?? 0, lang)}</h3>{(ap.data?.items ?? []).length ? ap.data.items.map((i: any) => <Card key={i.lot_id} onClick={() => nav.go('purchases', i.lot_id)} className="space-y-0.5"><div className="flex justify-between"><span className="font-medium">{i.lot_number} · {i.supplier_name || '—'}</span>{due(i.due_at)}</div><div className="text-sm tabular-nums text-danger">{fmtMoney(i.outstanding, lang)}</div></Card>) : <Empty>{t('common.none')}</Empty>}
+      <h3 className="text-sm font-semibold">{t('dashboard.receivable')}: {fmtMoney(ar.data?.total ?? 0, lang)}</h3>{(ar.data?.items ?? []).length ? ar.data.items.map((i: any) => <Card key={i.order_id} onClick={() => nav.go('sales', i.order_id)} className="space-y-0.5"><div className="flex justify-between"><span className="font-medium">{i.order_no} · {i.customer_name}</span>{due(i.due_at)}</div><div className="text-sm tabular-nums text-danger">{fmtMoney(i.outstanding, lang)}</div></Card>) : <Empty>{t('common.none')}</Empty>}
       {(ar.data?.advances ?? 0) > 0 && <p className="text-xs text-muted">{t('fin.advances')}: {fmtMoney(ar.data.advances, lang)}</p>}</div>
   );
 }
@@ -88,4 +88,3 @@ function Rates() {
     </div>
   );
 }
-void useNav;

@@ -191,3 +191,17 @@ describe('permissions and tenant isolation for edits', () => {
     expect(await A.recon()).toBe(true);
   });
 });
+
+describe('reception over-receipt and value correction', () => {
+  it('refuses to receive more than was purchased', async () => {
+    const w = await world(); const lot = await w.ok('purchase.create', { lotId: uuid(), productId: w.product, grossQtyG: 1000, unitPriceMillimes: 1000, currency: 'TND', fxRate: 1, purchasedAt: T0 });
+    const r = await w.run('reception.record', { lotId: lot.lotId, receivedG: 2000, acceptedG: 2000, locationId: w.L1, grade: 'A' });
+    expect(r.code).toBe('over_receipt'); expect(await w.inv()).toHaveLength(0);
+  });
+  it('stock.revalue changes only the cost, keeps quantity, and the ledger still reconciles', async () => {
+    const w = await world(); await w.buy({ qty: 10_000, price: 1000 }); const row = (await w.inv())[0];
+    await w.ok('stock.revalue', { bucketKey: row.bucket_key, newCostMillimes: row.cost_millimes + 500, reason: 'fix' });
+    const after = (await w.inv())[0]; expect(after.qty_g).toBe(row.qty_g); expect(after.cost_millimes).toBe(row.cost_millimes + 500); expect(await w.recon()).toBe(true);
+    expect((await w.run('stock.revalue', { bucketKey: row.bucket_key, newCostMillimes: 1 })).code).toBe('reason_required');
+  });
+});

@@ -36,7 +36,7 @@ export function Notifications() {
   return (
     <div className="space-y-3">{items.length > 0 && <Button variant="ghost" className="w-full" onClick={readAll}>{t('notif.markAll')} ({n.data.unread})</Button>}
       {items.length === 0 ? <Empty><Bell className="mx-auto mb-2" aria-hidden />{t('notif.none')}</Empty> : items.map((i) => <Card key={i.id} className={`flex items-start gap-3 ${i.read_at === null ? 'ring-2 ring-gold/60' : ''}`}><span className={`mt-1 size-2.5 shrink-0 rounded-full ${i.severity === 'critical' ? 'bg-danger' : i.severity === 'warning' ? 'bg-gold' : 'bg-fresh'}`} aria-hidden />
-        <div className="min-w-0 flex-1"><div className="text-sm font-medium">{text(i)}</div><div className="mt-1 flex items-center gap-2 text-xs text-muted"><span>{fmtDate(i.created_at, lang)}</span><Badge tone={i.severity === 'critical' ? 'bad' : i.severity === 'warning' ? 'warn' : 'info'}>{t(`notif.sev_${i.severity}`)}</Badge></div></div>
+        <div className="min-w-0 flex-1"><button type="button" className="press block text-start text-sm font-medium" onClick={() => { void read(i.id); if (go[i.kind]) nav.go(go[i.kind]); }}>{text(i)}</button><div className="mt-1 flex items-center gap-2 text-xs text-muted"><span>{fmtDate(i.created_at, lang)}</span><Badge tone={i.severity === 'critical' ? 'bad' : i.severity === 'warning' ? 'warn' : 'info'}>{t(`notif.sev_${i.severity}`)}</Badge></div></div>
         <div className="flex flex-col gap-1"><button className="text-xs font-semibold text-leaf" onClick={() => { void read(i.id); if (go[i.kind]) nav.go(go[i.kind]); }}>{t('notif.open')}</button>{i.read_at === null && <button className="text-xs text-muted" onClick={() => read(i.id)}>{t('notif.markRead')}</button>}</div></Card>)}</div>
   );
 }

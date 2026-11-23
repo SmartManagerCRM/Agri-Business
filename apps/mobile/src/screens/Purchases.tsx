@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ClipboardCheck, Pencil, ShoppingCart, Trash2, Undo2 } from 'lucide-react';
 import { call } from '../api/client';
@@ -53,6 +53,7 @@ export function Purchases() {
     const o = await op.run('purchase.pay', { lotId: detail.id, amountMillimes: amt, currency: v.currency, fxRate: fx, method: v.method, paidAt: dateToMs(v.date) });
     if (o.state === 'confirmed') { await lots.reload(); await open(detail.id); setPaying(false); }
   }
+  useEffect(() => { if (nav.arg) void open(nav.arg); /* eslint-disable-next-line */ }, []);
   const rows = (lots.data ?? []).filter((l) => !q || `${l.lot_number} ${l.product_name} ${l.supplier_name ?? ''}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="space-y-3">

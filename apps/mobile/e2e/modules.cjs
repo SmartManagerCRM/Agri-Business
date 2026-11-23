@@ -75,6 +75,12 @@ const j = async (p, method = 'GET', body, tok) => { const r = await fetch(API + 
   await page.getByText('50.000').first().click(); await dlg2().getByLabel('Amount').fill('75'); await dlg2().getByRole('button', { name: 'Save' }).click(); await page.getByText('75.000').first().waitFor({ timeout: 8000 }); step('expense edited');
   await page.getByText('75.000').first().click(); await dlg2().getByRole('button', { name: 'Delete', exact: true }).click(); await page.getByRole('heading', { name: 'Edit' }).waitFor({ state: 'detached', timeout: 8000 }); step('expense deleted');
   await go('Products'); await page.getByText('Orange').first().click(); await dlg2().getByRole('button', { name: 'Delete', exact: true }).click(); await page.getByText(/still in use/i).first().waitFor({ timeout: 8000 }); step('delete refused while product has stock (guard message shown)'); await page.keyboard.press('Escape');
+  // ---- dashboard cards navigate ----
+  await go('Dashboard'); await page.getByRole('button', { name: /^Purchases TND/ }).click(); await page.getByRole('heading', { name: 'Purchases', level: 1 }).waitFor(); step('dashboard card opens Purchases');
+  await go('Dashboard'); await page.getByRole('button', { name: /^Operating expenses/ }).click(); await page.getByRole('tab', { name: 'Expenses', selected: true }).waitFor(); step('dashboard card opens Finance > Expenses tab');
+  // ---- over-receipt refused + value correction ----
+  await go('Inventory'); await page.getByText(/LOT-\d{4}-000001/).first().click(); await dlg2().getByRole('button', { name: 'Correct value' }).click(); await dlg2().getByLabel('Total value of this stock').fill('999'); await dlg2().getByLabel('Reason').fill('test fix'); await dlg2().getByRole('button', { name: 'Save' }).click();
+  await page.getByText('TND 3.027\/kg').first().waitFor({ timeout: 8000 }); step('stock value corrected without changing quantity');
   for (const n of ['Dashboard', 'Purchases', 'Plastic Crates', 'Sales', 'Inventory', 'Finance', 'Warehouses', 'Settings']) { await go(n); await page.waitForTimeout(700); await page.screenshot({ path: `${OUT}/qa-${n.replace(/\W+/g, '_')}.png` }); }
   // ---- every screen, EN then AR, at phone width: no overflow, no console errors ----
   const sweep = async (label) => {

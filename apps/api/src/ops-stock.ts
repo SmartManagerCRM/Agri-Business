@@ -39,6 +39,7 @@ export const STOCK_OPS: Record<string, Op> = {
     if (accepted + rejected + damaged !== received) throw new BusinessError('mass_balance', 'accepted + rejected + damaged must equal received');
     const lot = (await tx.query(`SELECT id, product_id, gross_qty_g::float8 gross, received_qty_g::float8 rec, allocated_cost_millimes::float8 alloc, unit_price_millimes::float8 price, expenses_millimes::float8 exp FROM purchase_lots WHERE business_id=$1 AND id=$2 FOR UPDATE`, [a.businessId, p.lotId]))[0];
     if (!lot) throw new BusinessError('unknown_lot', 'purchase lot not found', 'conflict');
+    if (lot.rec + received > lot.gross) throw new BusinessError('over_receipt', `only ${Math.max(0, lot.gross - lot.rec)} g of this purchase is still expected; correct the purchase quantity first if more really arrived`, 'conflict');
     const grade = p.grade ?? 'A'; const at = n(p.inspectedAt ?? Date.now());
     const totalCost = Math.round((lot.gross * lot.price) / 1000) + lot.exp;
     // This delivery carries its share of the purchase cost; rejected/damaged kilos are absorbed by the accepted ones (true landed cost).

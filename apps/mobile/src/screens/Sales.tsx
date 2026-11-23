@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { FileX2, Pencil, Plus, Printer, Receipt, Trash2, Undo2 } from 'lucide-react';
 import { call } from '../api/client';
 import { useGet } from '../api/data';
-import { useLang, useOp, useOptions } from '../lib/hooks';
+import { useLang, useNav, useOp, useOptions } from '../lib/hooks';
 import { fmtDate, fmtKg, fmtMoney } from '../lib/format';
 import { docHtml, type DocKind } from '../lib/docs';
 import { printHtml } from '../lib/print';
@@ -16,8 +16,8 @@ const CURS = ['TND', 'EUR', 'USD', 'SAR', 'GBP'].map((c) => ({ value: c, label: 
 const st = (s: string) => (s === 'closed' ? 'ok' : s === 'confirmed' ? 'info' : s === 'cancelled' ? 'bad' : 'warn') as 'ok' | 'info' | 'bad' | 'warn';
 
 export function Sales() {
-  const { t } = useTranslation(); const lang = useLang(); const [filter, setFilter] = useState('all');
-  const list = useGet<any[]>('/v1/sales/orders'); const [builder, setBuilder] = useState(false); const [open, setOpen] = useState<string | null>(null);
+  const { t } = useTranslation(); const lang = useLang(); const nav = useNav(); const [filter, setFilter] = useState('all');
+  const list = useGet<any[]>('/v1/sales/orders'); const [builder, setBuilder] = useState(false); const [open, setOpen] = useState<string | null>(nav.arg ?? null);
   const rows = (list.data ?? []).filter((o) => filter === 'all' || o.status === filter);
   return (
     <div className="space-y-3">

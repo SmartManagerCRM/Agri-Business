@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Container, Pencil, Printer, ScanLine, Trash2 } from 'lucide-react';
 import { call } from '../api/client';
 import { useGet } from '../api/data';
-import { useLang, useOp, useOptions } from '../lib/hooks';
+import { useLang, useNav, useOp, useOptions } from '../lib/hooks';
 import { fmtDate, fmtKg } from '../lib/format';
 import { crateLabelsHtml, printHtml, qrSvg } from '../lib/print';
 import { kgToG } from '../lib/units';
@@ -15,7 +15,7 @@ const tone = (s: string) => (s === 'occupied' ? 'ok' : s === 'empty' ? 'neutral'
 
 export function Crates() {
   const { t, i18n } = useTranslation(); const lang = useLang(); const op = useOp();
-  const [status, setStatus] = useState(''); const list = useGet<any[]>(`/v1/crates${status ? `?status=${status}` : ''}`, [status]);
+  const nav = useNav(); const [status, setStatus] = useState(STATUSES.includes(nav.arg ?? '') ? nav.arg! : ''); const list = useGet<any[]>(`/v1/crates${status ? `?status=${status}` : ''}`, [status]);
   const types = useOptions('/v1/crate-types', (c) => `${c.name} (${fmtKg(c.max_g, lang)} ${t('common.kg')})`); const locs = useOptions('/v1/locations', (l) => l.label);
   const [sheet, setSheet] = useState<'new' | null>(null); const [scan, setScan] = useState(false); const [crate, setCrate] = useState<any | null>(null); const [msg, setMsg] = useState<string | null>(null);
   const rows = list.data ?? [];
