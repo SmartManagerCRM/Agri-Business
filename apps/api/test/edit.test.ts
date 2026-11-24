@@ -205,3 +205,11 @@ describe('reception over-receipt and value correction', () => {
     expect((await w.run('stock.revalue', { bucketKey: row.bucket_key, newCostMillimes: 1 })).code).toBe('reason_required');
   });
 });
+
+describe('same-day entries count in period totals', () => {
+  it('a purchase dated later today (noon) is included when the period ends now', async () => {
+    const w = await world(); await w.ok('purchase.create', { lotId: uuid(), productId: w.product, grossQtyG: 1000, unitPriceMillimes: 1000, currency: 'TND', fxRate: 1, purchasedAt: T0 + 6 * 3_600_000 });
+    const d = await S.call('GET', `/v1/analytics/dashboard?from=${T0 - 86_400_000}&to=${T0}`, undefined, w.b.access);
+    expect(d.body.financial.total_purchases).toBe(1000);
+  });
+});

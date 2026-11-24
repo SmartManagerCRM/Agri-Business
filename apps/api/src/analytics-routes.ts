@@ -11,7 +11,7 @@ const auth = (c: Context) => c.get('auth') as any;
 const param = (c: Context, k: string) => String(c.req.param(k) ?? '');
 const bid = (c: Context) => auth(c).actor.businessId as string;
 const DAY = 86_400_000;
-const range = (c: Context, now: number) => { const f = Number(c.req.query('from')), t = Number(c.req.query('to')); return { from: Number.isFinite(f) && c.req.query('from') ? f : now - 365 * DAY, to: Number.isFinite(t) && c.req.query('to') ? t : now }; };
+const range = (c: Context, now: number) => { const f = Number(c.req.query('from')), t = Number(c.req.query('to')); return { from: Number.isFinite(f) && c.req.query('from') ? f : now - 365 * DAY, to: (Number.isFinite(t) && c.req.query('to') ? t : now) + DAY /* entries are dated at noon of their day: today's must count */ }; };
 const REPORT_PERM: Record<string, string> = { stock: 'stock.read', crates: 'crates.read', ledger: 'stock.read', losses: 'stock.read', purchases: 'purchase.read', sales: 'sales.read', expenses: 'finance.read', payments: 'finance.read', payables: 'finance.read', receivables: 'finance.read', 'lot-profit': 'finance.read' };
 
 export function registerAnalytics(app: any, { db, need, err, now }: H) {

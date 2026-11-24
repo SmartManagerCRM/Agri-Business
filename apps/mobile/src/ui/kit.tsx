@@ -148,8 +148,10 @@ export function Form({ fields, initial = {}, submit, onSubmit, busy, extra }: { 
   const vis = fields.filter((f) => !f.show || f.show(v));
   function go(e: React.FormEvent) {
     e.preventDefault(); const er: Record<string, string> = {};
-    for (const f of vis) if (f.req && !String(v[f.name] ?? '').trim()) er[f.name] = t('common.required');
-    setErrs(er); if (Object.keys(er).length) return; void onSubmit(v);
+    // a select whose options arrived after the form opened still shows its first option, so submit that value too
+    const out: Record<string, string> = { ...v }; for (const f of fields) if (f.type === 'select' && !out[f.name]) out[f.name] = f.options?.[0]?.value ?? '';
+    for (const f of vis) if (f.req && !String(out[f.name] ?? '').trim()) er[f.name] = t('common.required');
+    setErrs(er); if (Object.keys(er).length) return; void onSubmit(out);
   }
   const set = (n: string) => (e: { target: { value: string } }) => setV({ ...v, [n]: e.target.value });
   const render = (f: FieldDef) => f.type === 'select' ? <Select key={f.name} label={f.label} options={f.options ?? []} value={v[f.name]} onChange={set(f.name)} hint={f.hint} />
