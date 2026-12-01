@@ -10,7 +10,7 @@ import { getSyncState, refreshCounts, startAutoSync, subscribeSync } from './syn
 import { Auth } from './screens/Auth'; import { Dashboard } from './screens/Dashboard'; import { Products } from './screens/Products'; import { Parties } from './screens/Parties';
 import { Purchases } from './screens/Purchases'; import { Reception } from './screens/Reception'; import { Inventory } from './screens/Inventory'; import { Crates } from './screens/Crates';
 import { ColdRooms, Warehouses } from './screens/Warehouses'; import { Packaging, Processing } from './screens/Production'; import { Market } from './screens/Market'; import { Sales } from './screens/Sales';
-import { Finance } from './screens/Finance'; import { Assistant, Notifications, Reports } from './screens/Misc'; import { Employees } from './screens/Employees'; import { SettingsScreen } from './screens/Settings';
+import { Finance } from './screens/Finance'; import { Assistant, AssistantBubble, Notifications, Reports, resetChat } from './screens/Misc'; import { Employees } from './screens/Employees'; import { SettingsScreen } from './screens/Settings';
 import { Spinner } from './ui/kit';
 
 const BOTTOM = ['dashboard', 'reception', 'crates', 'inventory', 'sales', 'purchases', 'finance'];
@@ -50,6 +50,7 @@ function Shell({ s, onOut }: { s: Session; onOut: () => void }) {
         </header>
         <main key={route} className="rise flex-1 overflow-y-auto bg-mist/60 px-4 pb-6 pt-4">{body[route] ?? body.settings}</main>
         <nav aria-label={t('nav.menu')} className="flex border-t border-line bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] pt-1 shadow-[0_-8px_24px_-12px_rgb(22_75_53/.25)] backdrop-blur">{bottom.map((id) => <Item key={id} id={id} bottom />)}<button onClick={() => setDrawer(true)} className="press flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-muted"><span className="grid h-8 w-14 place-items-center rounded-full"><Menu size={20} aria-hidden /></span><span>{t('nav.more')}</span></button></nav>
+        {canDo(role, 'assistant.read') && route !== 'assistant' && !drawer && <AssistantBubble />}
         {drawer && <div className="fixed inset-0 z-20 flex" role="dialog" aria-modal="true" aria-label={t('nav.menu')}>
           <div className="drawer-in flex w-[84%] max-w-sm flex-col rounded-e-[28px] bg-white shadow-2xl"><div className="bg-hero flex items-center justify-between rounded-te-[28px] p-4 pt-[max(1rem,env(safe-area-inset-top))] text-white"><Wordmark light /><button onClick={() => setDrawer(false)} aria-label={t('common.cancel')} className="press grid size-11 place-items-center rounded-full bg-white/10"><X aria-hidden /></button></div>
             <div className="flex-1 space-y-1 overflow-y-auto px-3 py-3">{allowed.map((n) => <Item key={n.id} id={n.id} />)}</div></div>
@@ -64,5 +65,5 @@ export default function App() {
   useEffect(() => { setOnExpired(() => setS(null)); restore().then((x) => { setS(x); setReady(true); }); }, []);
   if (!ready) return <Spinner />;
   if (!s) return <Auth onDone={setS} />;
-  return <Shell s={s} onOut={async () => { await logout(); clearCaches(); setS(null); }} />;
+  return <Shell s={s} onOut={async () => { await logout(); clearCaches(); resetChat(); setS(null); }} />;
 }

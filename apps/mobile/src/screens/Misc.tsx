@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, Download, Printer, Send, Sparkles } from 'lucide-react';
+import { Bell, Download, Eraser, Printer, Send, Sparkles, X } from 'lucide-react';
 import { ApiError, call, callText } from '../api/client';
 import { useGet } from '../api/data';
 import { useLang, useNav } from '../lib/hooks';
@@ -45,15 +45,24 @@ export function Notifications() {
 interface Msg { from: 'me' | 'bot'; text?: string; data?: any }
 const CHIPS = ['c_avg', 'c_value', 'q_stock', 'c_profit', 'c_receivables', 'c_purchases', 'c_sales', 'c_expenses', 'q_margins', 'q_attention', 'c_losses', 'c_crates', 'c_market', 'q_old_lots'];
 const FILL = ['f_margin', 'f_target'];
-export function Assistant() {
-  const { t } = useTranslation(); const lang = useLang(); const [msgs, setMsgs] = useState<Msg[]>([]); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false); const [ctx, setCtx] = useState<any>(null);
+
+/** One conversation shared by the floating bubble and the full-page screen, kept while the app is open. */
+const chat = { msgs: [] as Msg[], ctx: null as any, busy: false, subs: new Set<() => void>(), snap: { msgs: [] as Msg[], busy: false } };
+const emit = () => { chat.snap = { msgs: chat.msgs, busy: chat.busy }; chat.subs.forEach((f) => f()); };
+export const resetChat = () => { chat.msgs = []; chat.ctx = null; chat.busy = false; emit(); };
+function useChat() { return useSyncExternalStore((f) => { chat.subs.add(f); return () => { chat.subs.delete(f); }; }, () => chat.snap); }
+async function sendChat(text: string, lang: string, errText: (code: string) => string) {
+  if (!text.trim() || chat.busy) return; chat.msgs = [...chat.msgs, { from: 'me', text }]; chat.busy = true; emit();
+  try { const data = await call<any>('/v1/assistant', { method: 'POST', body: JSON.stringify({ q: text, lang, ctx: chat.ctx }) }); chat.msgs = [...chat.msgs, { from: 'bot', data }]; if (data.ctx) chat.ctx = data.ctx; }
+  catch (e) { chat.msgs = [...chat.msgs, { from: 'bot', text: errText(e instanceof ApiError ? e.code : 'server_error') }]; }
+  finally { chat.busy = false; emit(); }
+}
+
+export function AssistantChat({ panel = false }: { panel?: boolean }) {
+  const { t } = useTranslation(); const lang = useLang(); const { msgs, busy } = useChat(); const [q, setQ] = useState('');
   const end = useRef<HTMLDivElement>(null); const input = useRef<HTMLInputElement>(null);
   useEffect(() => { end.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' }); }, [msgs, busy]);
-  async function ask(text: string) {
-    if (!text.trim() || busy) return; setMsgs((m) => [...m, { from: 'me', text }]); setQ(''); setBusy(true);
-    try { const data = await call<any>('/v1/assistant', { method: 'POST', body: JSON.stringify({ q: text, lang, ctx }) }); setMsgs((m) => [...m, { from: 'bot', data }]); if (data.ctx) setCtx(data.ctx); }
-    catch (e) { setMsgs((m) => [...m, { from: 'bot', text: t(`errors.${e instanceof ApiError ? e.code : 'server_error'}`, { defaultValue: t('errors.server_error') }) }]); } finally { setBusy(false); }
-  }
+  const ask = (text: string) => { setQ(''); void sendChat(text, lang, (code) => t(`errors.${code}`, { defaultValue: t('errors.server_error') })); };
   const bubble = (d: any) => (
     <div className="space-y-2">
       <p className="whitespace-pre-line leading-relaxed">{d.text}</p>
@@ -64,20 +73,41 @@ export function Assistant() {
       {d.intent === 'unknown' && <div className="flex flex-wrap gap-2 pt-1">{CHIPS.slice(0, 6).map((s) => <button key={s} className="press rounded-full bg-leaf-soft px-3 py-1.5 text-xs font-semibold text-forest" onClick={() => ask(t(`asst.${s}`))}>{t(`asst.${s}`)}</button>)}</div>}
     </div>
   );
+  const fill = (s: string) => { setQ(t(`asst.${s}`)); input.current?.focus(); };
   return (
-    <div className="flex min-h-full flex-col gap-3">
-      <div className="bg-hero relative overflow-hidden rounded-3xl p-4 text-white shadow-float"><div className="flex items-center gap-3"><span className="grid size-11 place-items-center rounded-2xl bg-white/15"><Sparkles size={22} aria-hidden /></span><div className="min-w-0"><div className="text-[15px] font-bold">{t('nav.assistant')}</div><p className="text-xs leading-snug text-mint/85">{t('asst.note')}</p></div></div></div>
-      <div className="flex-1 space-y-3" aria-live="polite">
-        {msgs.length === 0 && <><p className="text-xs text-muted">{t('asst.hint')}</p>
+    <div className={`flex flex-col gap-3 ${panel ? 'h-full min-h-0' : 'min-h-full'}`}>
+      {!panel && <div className="bg-hero relative overflow-hidden rounded-3xl p-4 text-white shadow-float"><div className="flex items-center gap-3"><span className="grid size-11 place-items-center rounded-2xl bg-white/15"><Sparkles size={22} aria-hidden /></span><div className="min-w-0"><div className="text-[15px] font-bold">{t('nav.assistant')}</div><p className="text-xs leading-snug text-mint/85">{t('asst.note')}</p></div></div></div>}
+      <div className={`space-y-3 ${panel ? 'min-h-0 flex-1 overflow-y-auto pe-1' : 'flex-1'}`} aria-live="polite">
+        {msgs.length === 0 && <><p className="text-xs text-muted">{panel ? t('asst.note') : t('asst.hint')}</p>
           <div className="flex flex-wrap gap-2">{CHIPS.map((s) => <button key={s} className="press rounded-2xl bg-white px-3.5 py-2.5 text-start text-sm font-medium text-ink shadow-card ring-1 ring-forest/[.04]" onClick={() => ask(t(`asst.${s}`))}>{t(`asst.${s}`)}</button>)}
-            {FILL.map((s) => <button key={s} className="press rounded-2xl bg-leaf-soft px-3.5 py-2.5 text-start text-sm font-semibold text-forest" onClick={() => { setQ(t(`asst.${s}`)); input.current?.focus(); }}>{t(`asst.${s}`)}</button>)}</div></>}
+            {FILL.map((s) => <button key={s} className="press rounded-2xl bg-leaf-soft px-3.5 py-2.5 text-start text-sm font-semibold text-forest" onClick={() => fill(s)}>{t(`asst.${s}`)}</button>)}</div></>}
         {msgs.map((m, i) => <div key={i} className={`max-w-[94%] rounded-3xl px-4 py-3 text-sm ${m.from === 'me' ? 'ms-auto rounded-ee-lg bg-brand text-white' : 'rounded-es-lg bg-white shadow-card ring-1 ring-forest/[.04]'}`}>{m.text ?? bubble(m.data)}</div>)}
-        {busy && <div className="flex max-w-[60%] items-center gap-2 rounded-3xl bg-white px-4 py-3 text-sm text-muted shadow-card"><Spinner2 />{t('asst.thinking')}</div>}
+        {busy && <div className="flex max-w-[60%] items-center gap-2 rounded-3xl bg-white px-4 py-3 text-sm text-muted shadow-card"><span className="size-3 animate-pulse rounded-full bg-leaf" aria-hidden />{t('asst.thinking')}</div>}
         <div ref={end} />
       </div>
-      {msgs.length > 0 && <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">{FILL.map((s) => <button key={s} className="press shrink-0 rounded-full bg-leaf-soft px-3 py-1.5 text-xs font-semibold text-forest" onClick={() => { setQ(t(`asst.${s}`)); input.current?.focus(); }}>{t(`asst.${s}`)}</button>)}{CHIPS.slice(0, 7).map((s) => <button key={s} className="press shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-medium text-ink ring-1 ring-line" onClick={() => ask(t(`asst.${s}`))}>{t(`asst.${s}`)}</button>)}</div>}
-      <form className="sticky bottom-0 flex items-end gap-2 bg-gradient-to-t from-mist via-mist to-transparent pb-1 pt-2" onSubmit={(e) => { e.preventDefault(); void ask(q); }}><div className="flex-1"><Field ref={input} label={t('asst.ask')} value={q} onChange={(e) => setQ(e.target.value)} /></div><Button type="submit" disabled={busy || !q.trim()} aria-label={t('asst.send')} className="mb-0.5 grid size-12 place-items-center !p-0"><Send size={18} aria-hidden /></Button></form>
+      {msgs.length > 0 && <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">{FILL.map((s) => <button key={s} className="press shrink-0 rounded-full bg-leaf-soft px-3 py-1.5 text-xs font-semibold text-forest" onClick={() => fill(s)}>{t(`asst.${s}`)}</button>)}{CHIPS.slice(0, 7).map((s) => <button key={s} className="press shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-medium text-ink ring-1 ring-line" onClick={() => ask(t(`asst.${s}`))}>{t(`asst.${s}`)}</button>)}</div>}
+      <form className={`flex items-end gap-2 pt-1 ${panel ? '' : 'sticky bottom-0 bg-gradient-to-t from-mist via-mist to-transparent pb-1'}`} onSubmit={(e) => { e.preventDefault(); ask(q); }}><div className="flex-1"><Field ref={input} label={t('asst.ask')} value={q} onChange={(e) => setQ(e.target.value)} /></div><Button type="submit" disabled={busy || !q.trim()} aria-label={t('asst.send')} className="mb-0.5 grid size-12 place-items-center !p-0"><Send size={18} aria-hidden /></Button></form>
     </div>
   );
 }
-const Spinner2 = () => <span className="size-3 animate-pulse rounded-full bg-leaf" aria-hidden />;
+export const Assistant = () => <AssistantChat />;
+
+/** Floating chat bubble, available on every screen: opens the assistant in a panel without leaving the current page. */
+export function AssistantBubble() {
+  const { t } = useTranslation(); const [open, setOpen] = useState(false); const { msgs } = useChat();
+  useEffect(() => { if (!open) return; const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [open]);
+  return (
+    <>
+      {!open && <button type="button" onClick={() => setOpen(true)} aria-label={t('nav.assistant')} title={t('nav.assistant')} className="press fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] end-4 z-10 grid size-14 place-items-center rounded-full bg-brand text-white shadow-float ring-4 ring-white/70"><Sparkles size={24} aria-hidden />{msgs.length === 0 && <span className="absolute -end-0.5 -top-0.5 size-3.5 animate-pulse rounded-full bg-gold ring-2 ring-white" aria-hidden />}</button>}
+      {open && <div className="fixed inset-0 z-30 flex flex-col justify-end" role="dialog" aria-modal="true" aria-label={t('nav.assistant')}>
+        <button className="backdrop-in flex-1 bg-forest/45 backdrop-blur-[2px]" onClick={() => setOpen(false)} aria-label={t('common.cancel')} />
+        <div className="sheet-in mx-auto flex h-[88%] w-full max-w-3xl flex-col rounded-t-[28px] bg-paper shadow-2xl">
+          <div className="flex justify-center pt-2.5"><span className="h-1.5 w-11 rounded-full bg-forest/15" aria-hidden /></div>
+          <div className="flex items-center gap-3 px-5 pb-2 pt-2"><span className="grid size-10 place-items-center rounded-2xl bg-brand text-white"><Sparkles size={20} aria-hidden /></span><h2 className="min-w-0 flex-1 truncate text-lg font-bold tracking-tight text-forest">{t('nav.assistant')}</h2>
+            {msgs.length > 0 && <button onClick={resetChat} aria-label={t('asst.clear')} title={t('asst.clear')} className="press grid size-10 place-items-center rounded-full bg-mist text-muted"><Eraser size={17} aria-hidden /></button>}
+            <button onClick={() => setOpen(false)} aria-label={t('common.cancel')} className="press grid size-10 place-items-center rounded-full bg-mist text-muted"><X size={18} aria-hidden /></button></div>
+          <div className="min-h-0 flex-1 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-1"><AssistantChat panel /></div>
+        </div></div>}
+    </>
+  );
+}
