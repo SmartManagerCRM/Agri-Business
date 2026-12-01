@@ -12,3 +12,10 @@ android/app/build
 final/
 *.zip
 apps/mobile/android/.kotlin/
+
+# Play signing: never commit
+*.p12
+*.pfx
+keystore.properties
+upload-*.jks
+*.pem
