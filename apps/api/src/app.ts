@@ -6,6 +6,7 @@ import { hashPassword, verifyPassword, signJwt, verifyJwt, sha256, randomToken, 
 import { can, type Role } from './permissions.js';
 import { OPS } from './ops.js';
 import { ENTITIES, createEntity, deleteEntity, listEntity, updateEntity } from './crud.js';
+import { privacyHtml } from './privacy.js';
 import { registerReads } from './reads.js';
 import { registerAnalytics } from './analytics-routes.js';
 import { BusinessError, reconcile, type Actor } from './inventory.js';
@@ -56,6 +57,7 @@ export function createApp({ db, env, now = Date.now }: Deps) {
   app.use('*', cors({ origin: (o) => (o === 'null' || /^(https?|capacitor):\/\/localhost(:\d+)?$/.test(o) ? o : null), allowHeaders: ['content-type', 'authorization', 'x-admin-key'], maxAge: 600 }));
 
   app.get('/health', (c) => c.json({ ok: true }));
+  app.get('/privacy', (c) => { const h = privacyHtml(); return h ? c.html(h) : c.notFound(); });
 
   // ---- Platform-owner endpoints (license generator / admin portal). Guarded by a secret, not a user. ----
   const adminOnly = async (c: Context, next: () => Promise<void>) => {
