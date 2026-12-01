@@ -1,17 +1,22 @@
 import type { Tx } from './db.js';
 import { profitability } from './finance.js';
 import { priceBook, recommendations, stockRows } from './insights.js';
+import { askPlus, norm, type Ctx, type Lang } from './assistant-plus.js';
+import { compose } from './assistant-text.js';
 
 const DAY = 86_400_000;
-/** Lowercase, strip accents/diacritics, map Arabic-Indic digits to Latin, comma decimals to dots. */
-export const norm = (s: string) => s.normalize('NFD').replace(/[̀-ًͯ-ٟ]/g, '').toLowerCase().replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0)).replace(/(\d)[,\u066b](\d)/g, '$1.$2');
+export { norm };
 const has = (q: string, words: string[]) => words.some((w) => q.includes(norm(w)));
 
 /**
  * Read-only business assistant. It understands EN/FR/AR questions with keyword rules and answers from the database.
  * It returns structured data (the app words it in the user's language) and can never modify records. No LLM is called.
  */
-export async function ask(db: Tx, bid: string, text: string, now: number) {
+export async function ask(db: Tx, bid: string, text: string, now: number, opts: { lang?: Lang; ctx?: Ctx } = {}) {
+  const res: any = await askCore(db, bid, text, now, opts.ctx);
+  return compose(db, bid, res, opts.lang ?? 'en');
+}
+async function askCore(db: Tx, bid: string, text: string, now: number, ctx?: Ctx) {
   const q = norm(text); const products = await db.query('SELECT id, name, variety FROM products WHERE business_id=$1 AND NOT deleted', [bid]);
   const product = products.map((p: any) => ({ p, hit: [p.name, p.variety].filter(Boolean).map(norm).filter((n: string) => n.length > 1 && q.includes(n)).sort((a: string, b: string) => b.length - a.length)[0] }))
     .filter((x) => x.hit).sort((a, b) => b.hit.length - a.hit.length)[0]?.p ?? null;
@@ -19,6 +24,7 @@ export async function ask(db: Tx, bid: string, text: string, now: number) {
   const stock = (await stockRows(db, bid)).filter((r: any) => !product || r.product_id === product.id);
   const qty = stock.reduce((s: number, r: any) => s + r.qty, 0), cost = stock.reduce((s: number, r: any) => s + r.cost, 0);
   const prod = product ? { id: product.id, name: product.name } : null;
+  const plus = await askPlus({ db, bid, now, q, product: prod, stock: await stockRows(db, bid), base: '' }, ctx); if (plus) return plus;
 
   if (has(q, ['older than', 'plus de', 'plus vieux', 'plus ancien', 'اقدم', 'اكثر من', 'أكثر من']) && has(q, ['day', 'jour', 'يوم', 'ايام']) && nums.length) {
     const days = nums[nums.length - 1]; const lots = new Map<string, any>();

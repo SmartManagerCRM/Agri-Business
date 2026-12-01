@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, Download, Printer, Send } from 'lucide-react';
+import { Bell, Download, Printer, Send, Sparkles } from 'lucide-react';
 import { ApiError, call, callText } from '../api/client';
 import { useGet } from '../api/data';
 import { useLang, useNav } from '../lib/hooks';
@@ -43,32 +43,41 @@ export function Notifications() {
 
 /* ---------------- Assistant ---------------- */
 interface Msg { from: 'me' | 'bot'; text?: string; data?: any }
+const CHIPS = ['c_avg', 'c_value', 'q_stock', 'c_profit', 'c_receivables', 'c_purchases', 'c_sales', 'c_expenses', 'q_margins', 'q_attention', 'c_losses', 'c_crates', 'c_market', 'q_old_lots'];
+const FILL = ['f_margin', 'f_target'];
 export function Assistant() {
-  const { t } = useTranslation(); const lang = useLang(); const [msgs, setMsgs] = useState<Msg[]>([]); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false);
-  const kg = (g: number) => `${fmtKg(g, lang)} ${t('common.kg')}`; const M = (n: number | null) => (n === null ? '—' : fmtMoney(n, lang));
+  const { t } = useTranslation(); const lang = useLang(); const [msgs, setMsgs] = useState<Msg[]>([]); const [q, setQ] = useState(''); const [busy, setBusy] = useState(false); const [ctx, setCtx] = useState<any>(null);
+  const end = useRef<HTMLDivElement>(null); const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { end.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' }); }, [msgs, busy]);
   async function ask(text: string) {
-    if (!text.trim()) return; setMsgs((m) => [...m, { from: 'me', text }]); setQ(''); setBusy(true);
-    try { const data = await call('/v1/assistant', { method: 'POST', body: JSON.stringify({ q: text }) }); setMsgs((m) => [...m, { from: 'bot', data }]); }
+    if (!text.trim() || busy) return; setMsgs((m) => [...m, { from: 'me', text }]); setQ(''); setBusy(true);
+    try { const data = await call<any>('/v1/assistant', { method: 'POST', body: JSON.stringify({ q: text, lang, ctx }) }); setMsgs((m) => [...m, { from: 'bot', data }]); if (data.ctx) setCtx(data.ctx); }
     catch (e) { setMsgs((m) => [...m, { from: 'bot', text: t(`errors.${e instanceof ApiError ? e.code : 'server_error'}`, { defaultValue: t('errors.server_error') }) }]); } finally { setBusy(false); }
   }
-  const render = (d: any) => {
-    const who = d.product ? d.product.name : t('asst.allProducts');
-    switch (d.intent) {
-      case 'stock': return <p>{t('asst.stock', { product: who, qty: kg(d.qty_g), tons: fmtKg(d.qty_g, lang).replace(/,/g, ''), lots: d.lots })} ({(d.qty_g / 1_000_000).toFixed(2)} {t('common.tons')})</p>;
-      case 'locations': return d.places.length === 0 ? <p>{t('asst.noStock', { product: who })}</p> : <div><p>{t('asst.where', { product: who, qty: kg(d.total_g) })}</p><ul className="mt-1 list-disc ps-5">{d.places.map((p: any) => <li key={p.location}>{p.location}: {kg(p.qty_g)}{p.crates ? ` · ${p.crates} ${t('nav.crates')}` : ''}</li>)}</ul></div>;
-      case 'acquisition_cost': return <p>{t('asst.cost', { product: who, total: M(d.total_cost), perKg: M(d.cost_per_kg), qty: kg(d.qty_g) })}</p>;
-      case 'old_lots': return d.lots.length === 0 ? <p>{t('asst.noOld', { days: d.days })}</p> : <div><p>{t('asst.old', { days: d.days })}</p><ul className="mt-1 list-disc ps-5">{d.lots.map((l: any) => <li key={l.lot}>{l.lot} · {l.product} · {kg(l.qty_g)} · {t('f.ageDays', { n: l.age_days })}</li>)}</ul></div>;
-      case 'profit_at_price': return d.cost_per_kg === null ? <p>{t('asst.noStock', { product: who })}</p> : <div><p>{t('asst.profit', { product: who, price: M(d.price_per_kg), profit: M(d.profit), margin: M(d.margin_per_kg), cost: M(d.cost_per_kg), qty: kg(d.stock_g) })} <Badge tone="warn">{t('common.forecast')}</Badge></p></div>;
-      case 'margins': return <div>{[['realised', d.realised, 'common.actual'], ['estimated', d.estimated, 'common.forecast']].map(([k, rows, lab]: any) => rows.length > 0 && <div key={k} className="mb-1"><b>{t(`asst.m_${k}`)}</b> <Badge tone={k === 'realised' ? 'ok' : 'warn'}>{t(lab)}</Badge><ul className="list-disc ps-5">{rows.map((r: any) => <li key={r.name}>{r.name}: {M(r.margin_per_kg)}/{t('common.kg')}</li>)}</ul></div>)}{d.realised.length === 0 && d.estimated.length === 0 && <p>{t('asst.noMargins')}</p>}</div>;
-      case 'attention': return d.products.length === 0 && d.alerts.length === 0 ? <p>{t('asst.allGood')}</p> : <div><ul className="list-disc ps-5">{d.products.map((p: any) => <li key={p.name}>{p.name}: {t(`rec.${p.action}`)} ({t(`rec.why_${p.reason}`)})</li>)}{d.alerts.map((a: any, i: number) => <li key={i}>{String(t(`notif.${a.kind}`, { ...a.params, amount: a.params.amount != null ? M(a.params.amount) : '', target: a.params.target != null ? M(a.params.target) : '', price: a.params.price != null ? M(a.params.price) : '', defaultValue: a.kind }))}</li>)}</ul></div>;
-      default: return <div><p>{t('asst.unknown')}</p><div className="mt-2 flex flex-wrap gap-2">{d.suggestions?.map((s: string) => <button key={s} className="rounded-full bg-mint px-3 py-1.5 text-xs font-semibold text-forest" onClick={() => ask(t(`asst.q_${s}`))}>{t(`asst.q_${s}`)}</button>)}</div></div>;
-    }
-  };
-  const chips = ['stock', 'locations', 'acquisition_cost', 'margins', 'old_lots', 'profit_at_price', 'attention'];
+  const bubble = (d: any) => (
+    <div className="space-y-2">
+      <p className="whitespace-pre-line leading-relaxed">{d.text}</p>
+      {d.table && <div className="no-scrollbar -mx-1 overflow-x-auto"><table className="w-full min-w-max text-start text-[13px]"><thead><tr>{d.table.cols.map((c: string, i: number) => <th key={i} className="whitespace-nowrap bg-mist px-2.5 py-1.5 text-start text-[11px] font-bold uppercase tracking-wide text-forest/80 first:rounded-s-lg last:rounded-e-lg">{c}</th>)}</tr></thead>
+        <tbody>{d.table.rows.map((r: string[], i: number) => <tr key={i} className="border-b border-line/60 last:border-0">{r.map((c, k) => <td key={k} className={`whitespace-nowrap px-2.5 py-2 ${k === 0 ? 'font-semibold text-ink' : 'tabular-nums text-forest'}`}>{c}</td>)}</tr>)}</tbody></table></div>}
+      {d.kind === 'forecast' && <Badge tone="warn">{t('asst.forecastTag')}</Badge>}
+      {d.note && <p className="text-xs text-muted">{d.note}</p>}
+      {d.intent === 'unknown' && <div className="flex flex-wrap gap-2 pt-1">{CHIPS.slice(0, 6).map((s) => <button key={s} className="press rounded-full bg-leaf-soft px-3 py-1.5 text-xs font-semibold text-forest" onClick={() => ask(t(`asst.${s}`))}>{t(`asst.${s}`)}</button>)}</div>}
+    </div>
+  );
   return (
-    <div className="flex min-h-full flex-col gap-3"><p className="text-xs text-muted">{t('asst.note')}</p>
-      <div className="flex-1 space-y-2" aria-live="polite">{msgs.length === 0 && <div className="flex flex-wrap gap-2">{chips.map((s) => <button key={s} className="rounded-full bg-white px-3 py-2 text-start text-sm shadow-card" onClick={() => ask(t(`asst.q_${s}`))}>{t(`asst.q_${s}`)}</button>)}</div>}
-        {msgs.map((m, i) => <div key={i} className={`max-w-[92%] rounded-2xl px-4 py-2.5 text-sm ${m.from === 'me' ? 'ms-auto bg-forest text-white' : 'bg-white shadow-card'}`}>{m.text ?? render(m.data)}</div>)}{busy && <Spinner />}</div>
-      <form className="sticky bottom-0 flex items-end gap-2 bg-paper pt-2" onSubmit={(e) => { e.preventDefault(); void ask(q); }}><div className="flex-1"><Field label={t('asst.ask')} value={q} onChange={(e) => setQ(e.target.value)} /></div><Button type="submit" className="mb-0.5 grid size-12 place-items-center !p-0" aria-label={t('asst.send')} disabled={busy}><Send size={18} aria-hidden /></Button></form></div>
+    <div className="flex min-h-full flex-col gap-3">
+      <div className="bg-hero relative overflow-hidden rounded-3xl p-4 text-white shadow-float"><div className="flex items-center gap-3"><span className="grid size-11 place-items-center rounded-2xl bg-white/15"><Sparkles size={22} aria-hidden /></span><div className="min-w-0"><div className="text-[15px] font-bold">{t('nav.assistant')}</div><p className="text-xs leading-snug text-mint/85">{t('asst.note')}</p></div></div></div>
+      <div className="flex-1 space-y-3" aria-live="polite">
+        {msgs.length === 0 && <><p className="text-xs text-muted">{t('asst.hint')}</p>
+          <div className="flex flex-wrap gap-2">{CHIPS.map((s) => <button key={s} className="press rounded-2xl bg-white px-3.5 py-2.5 text-start text-sm font-medium text-ink shadow-card ring-1 ring-forest/[.04]" onClick={() => ask(t(`asst.${s}`))}>{t(`asst.${s}`)}</button>)}
+            {FILL.map((s) => <button key={s} className="press rounded-2xl bg-leaf-soft px-3.5 py-2.5 text-start text-sm font-semibold text-forest" onClick={() => { setQ(t(`asst.${s}`)); input.current?.focus(); }}>{t(`asst.${s}`)}</button>)}</div></>}
+        {msgs.map((m, i) => <div key={i} className={`max-w-[94%] rounded-3xl px-4 py-3 text-sm ${m.from === 'me' ? 'ms-auto rounded-ee-lg bg-brand text-white' : 'rounded-es-lg bg-white shadow-card ring-1 ring-forest/[.04]'}`}>{m.text ?? bubble(m.data)}</div>)}
+        {busy && <div className="flex max-w-[60%] items-center gap-2 rounded-3xl bg-white px-4 py-3 text-sm text-muted shadow-card"><Spinner2 />{t('asst.thinking')}</div>}
+        <div ref={end} />
+      </div>
+      {msgs.length > 0 && <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">{FILL.map((s) => <button key={s} className="press shrink-0 rounded-full bg-leaf-soft px-3 py-1.5 text-xs font-semibold text-forest" onClick={() => { setQ(t(`asst.${s}`)); input.current?.focus(); }}>{t(`asst.${s}`)}</button>)}{CHIPS.slice(0, 7).map((s) => <button key={s} className="press shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-medium text-ink ring-1 ring-line" onClick={() => ask(t(`asst.${s}`))}>{t(`asst.${s}`)}</button>)}</div>}
+      <form className="sticky bottom-0 flex items-end gap-2 bg-gradient-to-t from-mist via-mist to-transparent pb-1 pt-2" onSubmit={(e) => { e.preventDefault(); void ask(q); }}><div className="flex-1"><Field ref={input} label={t('asst.ask')} value={q} onChange={(e) => setQ(e.target.value)} /></div><Button type="submit" disabled={busy || !q.trim()} aria-label={t('asst.send')} className="mb-0.5 grid size-12 place-items-center !p-0"><Send size={18} aria-hidden /></Button></form>
+    </div>
   );
 }
+const Spinner2 = () => <span className="size-3 animate-pulse rounded-full bg-leaf" aria-hidden />;

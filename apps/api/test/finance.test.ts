@@ -232,3 +232,36 @@ describe('tenant isolation for analytics', () => {
     expect(sum([{ v: 1 }], 'v')).toBe(1); expect(w.product).toBeTruthy();
   });
 });
+
+describe('assistant: analysis questions', () => {
+  it('answers average price, margin at a price, target price, summaries — in three languages', async () => {
+    const { w } = await scenario();
+    const ask = async (q: string, lang = 'en', ctx?: any) => (await S.call('POST', '/v1/assistant', { q, lang, ctx }, w.b.access)).body;
+    const avg = await ask('What is the mean price of my stored products?'); expect(avg.intent).toBe('avg_price'); expect(avg.rows[0]).toMatchObject({ name: 'Orange', avg_cost_per_kg: 1100 }); expect(avg.text).toContain('1.100'); expect(avg.table.rows.length).toBeGreaterThan(0);
+    const all = await ask('gross margin if I sell at 2.5'); expect(all.intent).toMatch(/margin_calc|profit_at_price/); expect(all.rows[0]).toMatchObject({ margin_per_kg: 1400, margin_pct: 56 });
+    const some = await ask('margin for 100 kg of orange at 2'); expect(some).toMatchObject({ intent: 'profit_at_price', stock_g: 100_000, margin_per_kg: 900, profit: 90_000 });
+    const follow = await ask('and at 3?', 'en', { productId: some.product.id }); expect(follow.rows[0]).toMatchObject({ price_per_kg: 3000, margin_per_kg: 1900 });
+    const tp = await ask('what price do I need for a 20% margin?'); expect(tp.intent).toBe('target_price'); expect(tp.rows[0].price_per_kg).toBe(1375);
+    expect((await ask('break-even price')).intent).toBe('target_price');
+    expect((await ask('What is the value of my stock?')).intent).toBe('stock_value');
+    expect((await ask('total purchases this year')).intent).toBe('purchases_summary');
+    expect((await ask('total sales')).intent).toBe('sales_summary');
+    expect((await ask('what is my gross profit?')).intent).toBe('profit_summary');
+    expect((await ask('who owes me money?')).intent).toBe('receivables');
+    expect((await ask('show my expenses')).intent).toBe('expenses');
+    expect((await ask('how many crates do I have?')).intent).toBe('crates');
+    expect((await ask('cost of LOT-2026-000001')).intent).toBe('lot_info');
+    const fr = await ask('Quel est le prix moyen de mon stock ?', 'fr'); expect(fr.intent).toBe('avg_price'); expect(fr.text).toMatch(/Prix moyen/);
+    const ar = await ask('ما هو متوسط سعر المخزون؟', 'ar'); expect(ar.intent).toBe('avg_price'); expect(ar.text).toMatch(/متوسط/);
+    expect((await ask('هامش الربح عند ٢٫٥ للـ orange', 'ar')).text).toMatch(/هامش/);
+    const chips: [string, string, string][] = [
+      ['What is the average price of my stock?', 'Quel est le prix moyen de mon stock ?', 'ما هو متوسط سعر المخزون؟'], ['What is the value of my stock?', 'Quelle est la valeur de mon stock ?', 'ما هي قيمة المخزون؟'],
+      ['Total purchases this month', 'Total des achats ce mois', 'مجموع المشتريات هذا الشهر'], ['Total sales this month', 'Total des ventes ce mois', 'مجموع المبيعات هذا الشهر'],
+      ['What is my gross profit this year?', 'Quel est mon bénéfice brut cette année ?', 'ما هو إجمالي الربح هذه السنة؟'], ['Who owes me money?', 'Qui me doit de l’argent ?', 'من يدين لي بمال؟'],
+      ['What do I owe suppliers?', 'Combien je dois aux fournisseurs ?', 'كم علي للموردين؟'], ['Show my expenses this month', 'Mes dépenses ce mois', 'مصاريفي هذا الشهر'],
+      ['Show my losses', 'Mes pertes', 'الخسائر المسجلة'], ['How many crates do I have?', 'Combien de caisses ai-je ?', 'كم عدد الصناديق؟'], ['Latest market prices', 'Derniers prix du marché', 'آخر أسعار السوق'],
+      ['Gross margin if I sell at 3', 'Marge brute si je vends à 3', 'هامش الربح عند سعر 3'], ['Selling price for a 20% margin', 'Prix de vente pour une marge de 20 %', 'سعر البيع لهامش ربح 20%']];
+    const want = ['avg_price', 'stock_value', 'purchases_summary', 'sales_summary', 'profit_summary', 'receivables', 'payables', 'expenses', 'losses', 'crates', 'market_price', 'margin_calc|profit_at_price', 'target_price'];
+    for (const [i, row] of chips.entries()) for (const [k, lang] of (['en', 'fr', 'ar'] as const).entries()) { const r = await ask(row[k], lang); expect(r.intent, `${lang}: ${row[k]}`).toMatch(new RegExp(`^(${want[i]})$`)); expect(r.text.length).toBeGreaterThan(5); }
+  });
+});

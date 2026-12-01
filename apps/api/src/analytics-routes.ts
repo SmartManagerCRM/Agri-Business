@@ -5,6 +5,7 @@ import { customerStatement, financeSummary, payables, profitability, receivables
 import { coldRoomUsage, dashboard, priceBook, recommendations, refreshAlerts, simulateProfit, stockRows } from './insights.js';
 import { REPORT_NAMES, buildReport, toCsv } from './reports.js';
 import { ask } from './assistant.js';
+import { FINANCE_INTENTS } from './assistant-plus.js';
 
 type H = { db: Db; need: (perm: string) => any; err: (c: Context, s: number, code: string, msg?: string) => Response; now: () => number };
 const auth = (c: Context) => c.get('auth') as any;
@@ -64,9 +65,9 @@ export function registerAnalytics(app: any, { db, need, err, now }: H) {
 
   app.post('/v1/assistant', need('assistant.read'), async (c: Context) => {
     const b = await c.req.json().catch(() => ({} as any)); const text = String(b.q ?? '').slice(0, 300); if (!text.trim()) return err(c, 400, 'missing_field', 'q required');
-    const a = auth(c); const res: any = await ask(db, bid(c), text, now());
+    const a = auth(c); const lang = ['en', 'fr', 'ar'].includes(b.lang) ? b.lang : 'en'; const res: any = await ask(db, bid(c), text, now(), { lang, ctx: b.ctx && typeof b.ctx === 'object' ? { productId: typeof b.ctx.productId === 'string' ? b.ctx.productId : undefined } : undefined });
     // the assistant only sees what the user is allowed to see
-    if (!can(a.role, a.perms, 'finance.read')) { if (['acquisition_cost', 'margins', 'profit_at_price'].includes(res.intent)) return err(c, 403, 'forbidden', 'missing permission finance.read'); }
+    if (!can(a.role, a.perms, 'finance.read')) { if (FINANCE_INTENTS.has(res.intent)) return err(c, 403, 'forbidden', 'missing permission finance.read'); }
     return c.json(res);
   });
 
